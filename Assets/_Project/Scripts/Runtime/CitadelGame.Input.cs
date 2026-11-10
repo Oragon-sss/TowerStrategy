@@ -27,8 +27,9 @@ namespace TowerStrategy
         bool hasHover;
         Vector2Int? wallStart;
         readonly Dictionary<BuildTool, GameObject> ghosts = new();
+        readonly List<GameObject> wallGhosts = new();
         readonly List<Rect> guiRects = new();
-        LineRenderer rangeCircle, deadZoneCircle, territoryCircle, wallLine;
+        LineRenderer rangeCircle, deadZoneCircle, territoryCircle;
         Camera cam;
 
         void InitInput()
@@ -39,8 +40,6 @@ namespace TowerStrategy
             rangeCircle = Line("RangeCircle", new Color(0.4f, 0.85f, 1.6f, 0.9f), 96, true);
             deadZoneCircle = Line("DeadZoneCircle", new Color(1.6f, 0.45f, 0.3f, 0.8f), 96, true);
             territoryCircle = Line("TerritoryCircle", new Color(1.2f, 1.0f, 0.5f, 0.6f), 128, true);
-            wallLine = Line("WallLine", Color.white, 2, false);
-            wallLine.widthMultiplier = 0.8f;
         }
 
         LineRenderer Line(string name, Color color, int points, bool loop)
@@ -101,6 +100,8 @@ namespace TowerStrategy
             }
 
             UpdateHover(mouse);
+            if (mouse != null && !hasHover && mouse.leftButton.wasReleasedThisFrame)
+                wallStart = null;   // the drag ended off the ground: drop it
             if (mouse == null || !hasHover)
                 return;
             string text = null;
@@ -154,9 +155,11 @@ namespace TowerStrategy
             hasHover = false;
             foreach (var g in ghosts.Values)
                 g.SetActive(false);
+            foreach (var g in wallGhosts)
+                g.SetActive(false);
             if (rangeCircle == null)
                 return;
-            rangeCircle.enabled = deadZoneCircle.enabled = wallLine.enabled = false;
+            rangeCircle.enabled = deadZoneCircle.enabled = false;
             territoryCircle.enabled = Tool != BuildTool.None && Tool != BuildTool.Demolish;
             if (territoryCircle.enabled)
                 SetCircle(territoryCircle, Vector3.up * 0.2f, Fortress.TerritoryRadius);
@@ -193,13 +196,24 @@ namespace TowerStrategy
             Vector3 cell = Fortress.CellCenter(hoverCell.x, hoverCell.y);
             if (Tool == BuildTool.Wall)
             {
+                // A ghost post on every metre that would be built; the whole line in red if it cannot be.
                 var from = wallStart ?? hoverCell;
                 bool ok = CanBuildWall(from, hoverCell, out _, out var cells);
-                var line = Fortress.WallLine(from, hoverCell);
-                wallLine.SetPosition(0, Fortress.CellCenter(line[0].x, line[0].y) + Vector3.up * 1.4f);
-                wallLine.SetPosition(1, Fortress.CellCenter(line[^1].x, line[^1].y) + Vector3.up * 1.4f + (line.Count == 1 ? Vector3.forward * 0.4f : Vector3.zero));
-                wallLine.startColor = wallLine.endColor = ok ? Hologram.AllowedColor * 1.5f : Hologram.DeniedColor * 1.5f;
-                wallLine.enabled = true;
+                if (!ok)
+                    cells = Fortress.WallLine(from, hoverCell);
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    if (i == wallGhosts.Count)
+                    {
+                        var post = CitadelParts.WallPost(runtimeRoot, palette);
+                        post.name = "Ghost_Wall";
+                        Hologram.Apply(post, palette.Hologram);
+                        wallGhosts.Add(post);
+                    }
+                    wallGhosts[i].transform.position = Fortress.CellCenter(cells[i].x, cells[i].y);
+                    wallGhosts[i].SetActive(true);
+                    Hologram.SetProgress(wallGhosts[i], 1f, ok ? Hologram.AllowedColor : Hologram.DeniedColor);
+                }
                 return;
             }
             var gun = Fortress.ToGun(Tool);

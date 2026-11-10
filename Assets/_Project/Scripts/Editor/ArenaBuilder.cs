@@ -36,7 +36,7 @@ namespace TowerStrategy.EditorTools
 
         const int Seed = 20261104;
         const float TerrainSize = 900f;
-        const float ClearRadius = 24f;    // citadel spot, kept empty
+        const float ClearRadius = 46f;    // the fortress territory (up to 40 m), kept empty
         const float BattleRadius = 80f;   // enemies cross this ring, decor stays sparse
         const float EdgeRadius = 160f;    // dense rocks and crystals
         const float MesaInnerRadius = 230f;

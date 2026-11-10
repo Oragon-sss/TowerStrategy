@@ -38,6 +38,7 @@ namespace TowerStrategy.EditorTools
         {
             ArenaBuilder.Build();
             CheckAimGeometry();
+            CheckDiagonalWalls();
             GunShowcase(shots);
             var game = Object.FindAnyObjectByType<CitadelGame>() ?? throw new InvalidOperationException("CitadelGame not in scene");
             game.Init();
@@ -66,6 +67,8 @@ namespace TowerStrategy.EditorTools
             Expect(game.TryBuildTower(C(-6.5f), C(0.5f), out msg), "second storey under the starting gun", msg);
             Simulate(game, 14f);
             Expect(west.Levels == 2 && At(f, 7.5f, 0.5f).GunBuilt && game.Jobs.Count == 0, "towers and guns finished", $"west tower {west.Levels} storeys");
+            float gunY = game.GunRig(At(f, 7.5f, 0.5f)).Root.transform.position.y;
+            Expect(Mathf.Abs(gunY - (Fortress.LevelHeight + CitadelParts.PlatformHeight)) < 0.01f, "a gun stands on the roof of a newly built tower", $"gun at {gunY:0.00} m");
             Log(game, "built");
             Shot(shots, "01_fortress", 35f, 30f, 48f);
 
@@ -145,30 +148,69 @@ namespace TowerStrategy.EditorTools
             game.RepairKeep();
         }
 
-        // A closed ring of walls with one badly damaged metre on the east side, guns silent.
-        // Bugs from the east must break through exactly there; bugs from the north must then walk round to the
-        // breach instead of gnawing a second hole.
+        // A closed ring: towers with miniguns on the four corners, walls between them.
+        // 1. The corner towers stand out of the wall line, so their guns look along the wall and reach its foot.
+        // 2. With the guns silent and one badly damaged metre on the east side, bugs from the east break through
+        //    exactly there, and bugs from the north walk round to the breach instead of gnawing a second hole.
         static void WallTest(CitadelGame game, string shots)
         {
             var f = game.Fortress;
             game.KillAllEnemies();
             Simulate(game, 0.5f);
             int a = C(-12.5f), b = C(12.5f);
+            var corners = new Structure[4];
+            for (int i = 0; i < 4; i++)
+                Tower(game, i < 2 ? 12.5f : -12.5f, i % 2 == 0 ? 12.5f : -12.5f);
+            Simulate(game, 10f);
+            for (int i = 0; i < 4; i++)
+                Gun(game, corners[i] = At(f, i < 2 ? 12.5f : -12.5f, i % 2 == 0 ? 12.5f : -12.5f), ModuleType.Minigun);
             Wall(game, a, a, b, a);
             Wall(game, b, a, b, b);
             Wall(game, b, b, a, b);
             Wall(game, a, b, a, a);
-            Simulate(game, 30f);
+            Simulate(game, 40f);
             int walls = Count(f, StructureKind.Wall);
-            Expect(game.Jobs.Count == 0 && walls == 100, "ring of walls built", $"{walls} m");
+            Expect(game.Jobs.Count == 0 && walls == 88, "ring built: corner towers and walls between them", $"{walls} m of wall");
             Expect(float.IsFinite(game.Nav.Dist[C(40f), C(0.5f)]), "an enclosed keep is still reachable: through a wall", "");
             Shot(shots, "03_walls", 35f, 38f, 62f);
+
+            // Every metre of the east wall's foot must be in sight of the north-east or south-east corner gun.
+            var cover = game.Turrets.Cover;
+            cover.Rebuild(f);
+            var minigun = WeaponStats.Get(ModuleType.Minigun);
+            int hidden = 0;
+            for (float z = -10f; z <= 10f; z += 1f)
+            {
+                var foot = new Vector3(14.2f, 0.7f, z);
+                bool seen = false;
+                for (int i = 0; i < 2 && !seen; i++)
+                {
+                    var rig = game.GunRig(corners[i]);
+                    TurretSystem.AimAngles(rig, foot, out float heading, out float elevation);
+                    Vector3 pivot = rig.Yaw.position + Quaternion.Euler(0f, heading, 0f) * Vector3.forward * rig.PivotForward;
+                    pivot.y = rig.Pitch.position.y;
+                    seen = elevation >= minigun.MinElevation && !cover.Blocked(pivot, foot, corners[i].Id);
+                }
+                if (!seen)
+                    hidden++;
+            }
+            Expect(hidden == 0, "corner towers see the whole foot of the wall between them", $"hidden metres: {hidden} of 21");
+
+            game.SpawnSmall(24, 16f, 90f);
+            float time = 0f;
+            while (time < 40f && game.EnemyCount > 0)
+            {
+                game.Tick(Dt);
+                time += Dt;
+            }
+            Expect(game.EnemyCount == 0 && Count(f, StructureKind.Wall) == walls, "flanking guns kill bugs gnawing the wall before it breaks",
+                $"all dead in {time:0.0} s, walls intact");
 
             var weak = f.At(b, C(3.5f));
             game.Damage(weak, weak.Health - 20f);
             game.GunsEnabled = false;
             game.SpawnSmall(12, 34f, 90f);
-            float time = 0f;
+            time = 0f;
             while (time < 60f && Count(f, StructureKind.Wall) == walls)
             {
                 game.Tick(Dt);
@@ -191,6 +233,29 @@ namespace TowerStrategy.EditorTools
             game.GunsEnabled = true;
             game.KillAllEnemies();
             Simulate(game, 0.5f);
+        }
+
+        // A closed diamond of walls is all diagonals, its metres touch only by their corners.
+        // The path field must not leak between them: the way in still costs breaking a wall.
+        static void CheckDiagonalWalls()
+        {
+            var f = new Fortress(Fortress.MaxKeepLevel);
+            var nav = new NavField();
+            nav.Rebuild(f);
+            int far = C(20.5f), mid = C(0.5f);
+            float open = nav.Dist[far, mid];
+            const int r = 10;
+            for (int i = -r; i <= r; i++)
+            {
+                int j = r - Mathf.Abs(i);
+                foreach (int z in new[] { j, -j })
+                    if (f.At(Fortress.Half + i, Fortress.Half + z) == null)
+                        f.Finish(f.Add(StructureKind.Wall, Fortress.Half + i, Fortress.Half + z, 1, 1, 1));
+            }
+            nav.Rebuild(f);
+            float closed = nav.Dist[far, mid];
+            float wall = Fortress.MaxHealth(StructureKind.Wall, 1) * NavField.CostPerHealth;
+            Expect(closed > open + wall * 0.6f, "diagonal walls do not leak: the way in costs a wall (a diagonal wall is 0.7 m thick)", $"open {open:0.0}, closed {closed:0.0}, wall {wall:0.0}");
         }
 
         // A tower standing across the only way in is gnawed down, and losing the keep ends the game.

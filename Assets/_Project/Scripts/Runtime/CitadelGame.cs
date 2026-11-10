@@ -34,6 +34,7 @@ namespace TowerStrategy
         public TurretSystem Turrets => turrets;
         public NavField Nav => nav;
         public IReadOnlyList<EnemyAgent> Enemies => enemies.Alive;
+        public ModuleRig GunRig(Structure tower) => view.Gun(tower);
 
         FortressView view;
         ConstructionSystem construction;
@@ -354,8 +355,8 @@ namespace TowerStrategy
         void OnJobProgress(BuildJob job)
         {
             float top = job.StartTop + job.Progress * Fortress.LevelHeight;
-            if (job.Kind == JobKind.TowerLevel || job.Kind == JobKind.Keep)
-                view.SetTop(job.Target, top);
+            if (job.Kind == JobKind.Tower || job.Kind == JobKind.TowerLevel || job.Kind == JobKind.Keep)
+                view.SetTop(job.Target, top);   // the roof (and a gun on it) rides up on the rising storey
             foreach (var piece in job.Pieces)
                 if (piece != null)
                     Hologram.SetProgress(piece, job.Progress, Hologram.BuildColor);
@@ -382,6 +383,8 @@ namespace TowerStrategy
                 default:
                     foreach (var t in job.Targets)
                         Fortress.Finish(t);
+                    if (job.Kind == JobKind.Tower)
+                        view.SetTop(s, s.Top);
                     break;
             }
             fx.Burst(s.Center + Vector3.up * (view.Top(s) + 1f), BuildFlash, 1.5f, 5f, 0.45f, true);
