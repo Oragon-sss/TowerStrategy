@@ -22,7 +22,8 @@ namespace TowerStrategy.Combat
     {
         sealed class Turret
         {
-            public int Row, Col, Cell;
+            public Structure Owner;   // the tower the gun stands on
+            public int Cell;          // its id, so the gun does not block its own shots
             public ModuleRig Rig;
             public WeaponDef Weapon;
             public float Yaw, Elevation;
@@ -71,12 +72,12 @@ namespace TowerStrategy.Combat
             projectiles = new ProjectileSystem(root, palette.FxAdditive, fx);
         }
 
-        public void Add(int r, int c, ModuleRig rig)
+        public void Add(Structure owner, ModuleRig rig)
         {
-            Remove(r, c);
+            Remove(owner);
             var t = new Turret
             {
-                Row = r, Col = c, Cell = CitadelCover.Cell(r, c), Rig = rig, Weapon = WeaponStats.Get(rig.Type), Cooldown = 0.3f,
+                Owner = owner, Cell = owner.Id, Rig = rig, Weapon = WeaponStats.Get(rig.Type), Cooldown = 0.3f,
                 Yaw = rig.Yaw != null ? rig.Yaw.localEulerAngles.y : 0f,
             };
             if (t.Weapon != null)
@@ -91,27 +92,21 @@ namespace TowerStrategy.Combat
             turrets.Add(t);
         }
 
-        public void Remove(int r, int c) => turrets.RemoveAll(t => t.Row == r && t.Col == c);
+        public void Remove(Structure owner) => turrets.RemoveAll(t => t.Owner == owner);
 
-        public void Tick(float dt, CitadelModel model, EnemySystem enemies, Action<float> healCore)
+        public void Tick(float dt, Fortress fortress, EnemySystem enemies)
         {
             clock += dt;
             if (WallsBlockShots)
-                cover.Rebuild(model);
+                cover.Rebuild(fortress);
             else
                 cover.Clear();
             PrepareTargeting(enemies);
             foreach (var t in turrets)
             {
-                if (t.Rig.Root == null)
+                if (t.Rig.Root == null || t.Weapon == null)
                     continue;
-                if (t.Weapon == null)
-                {
-                    t.Rig.Yaw.Rotate(0f, 90f * dt, 0f, Space.Self);
-                    healCore(WeaponStats.RepairPerSecond * dt);
-                    continue;
-                }
-                TickGun(t, dt, WeaponStats.Range(t.Rig.Type, model.Height[t.Row, t.Col]), enemies);
+                TickGun(t, dt, WeaponStats.Range(t.Rig.Type, t.Owner.Levels), enemies);
                 TickLoopSound(t);
             }
             projectiles.Tick(dt, enemies, cover);
@@ -410,14 +405,14 @@ namespace TowerStrategy.Combat
 
         // For tests: why each gun can or cannot shoot this enemy (R out of range, E barrel cannot reach the body,
         // B body hidden, S only the blast next to it, + direct shot).
-        public string Explain(EnemyAgent e, CitadelModel model)
+        public string Explain(EnemyAgent e)
         {
             var sb = new System.Text.StringBuilder();
             foreach (var t in turrets)
             {
                 if (t.Weapon == null || t.Rig.Root == null)
                     continue;
-                float range = WeaponStats.Range(t.Rig.Type, model.Height[t.Row, t.Col]);
+                float range = WeaponStats.Range(t.Rig.Type, t.Owner.Levels);
                 Vector3 pivot = t.Rig.Pitch.position;
                 char code;
                 if (Flat(e.AimPoint - t.Rig.Yaw.position).sqrMagnitude > range * range)
@@ -432,7 +427,7 @@ namespace TowerStrategy.Combat
                     AimAngles(t.Rig, e.AimPoint, out _, out float elevation);
                     code = elevation < t.Weapon.MinElevation || elevation > t.Weapon.MaxElevation ? 'E' : 'B';
                 }
-                sb.Append($"{t.Rig.Type.ToString()[0]}{t.Row}{t.Col}:{code} ");
+                sb.Append($"{t.Rig.Type.ToString()[0]}{t.Owner.Id}:{code} ");
             }
             return sb.ToString();
         }

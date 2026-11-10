@@ -1,116 +1,99 @@
-using System.Collections.Generic;
 using TowerStrategy.Citadel;
 using UnityEngine;
 
 namespace TowerStrategy.Combat
 {
-    // The finished citadel as solid boxes: column bodies up to their roof deck, the core with the base of its
-    // spire, and the guns standing on the roofs. Shots stop when they run into them, and a gun only picks targets
-    // it has a clear line to. Parts still under construction (holograms) do not block.
+    // What blocks shots, as a height map on the fortress grid: every cell knows how tall the finished structure
+    // standing on it is, and tower tops also know the height of the gun standing there. Shots stop when they
+    // run into it, and a gun only picks targets it has a clear line to. Rays are marched in short steps, so
+    // the cost does not grow with the number of walls. Building sites (holograms) do not block.
     public sealed class CitadelCover
     {
-        struct Box
+        const int N = Fortress.Size;
+        public const float ColumnHalf = Fortress.TowerSize * 0.5f;   // half-width of a tower roof
+        const float Step = 0.4f;
+
+        readonly float[,] top = new float[N, N];
+        readonly float[,] gunTop = new float[N, N];
+        readonly int[,] gunOwner = new int[N, N];
+        int version = -1;
+        bool empty = true;
+
+        public void Clear()
         {
-            public Vector3 Min, Max;
-            public int Cell;
-            public bool Module;
+            if (empty)
+                return;
+            System.Array.Clear(top, 0, top.Length);
+            System.Array.Clear(gunOwner, 0, gunOwner.Length);
+            empty = true;
+            version = -1;
         }
 
-        public const float ColumnHalf = 1.95f;
-        const float CoreHalf = 1.9f, SpireBaseHalf = 1.5f, SpireTopHalf = 0.8f, ModuleHalf = 0.75f;
-        readonly List<Box> boxes = new();
-
-        public static int Cell(int r, int c) => r * CitadelModel.Size + c;
-
-        public void Clear() => boxes.Clear();
-
-        public void Rebuild(CitadelModel model)
+        public void Rebuild(Fortress f)
         {
-            boxes.Clear();
-            for (int r = 0; r < CitadelModel.Size; r++)
-            for (int c = 0; c < CitadelModel.Size; c++)
+            if (version == f.Version)
+                return;
+            version = f.Version;
+            System.Array.Clear(top, 0, top.Length);
+            System.Array.Clear(gunOwner, 0, gunOwner.Length);
+            empty = false;
+            foreach (var s in f.Structures)
             {
-                Vector3 centre = CitadelModel.CellCenter(r, c);
-                int cell = Cell(r, c);
-                if (CitadelModel.IsCore(r, c))
-                {
-                    float top = model.CoreLevel * CitadelModel.LevelHeight;
-                    Add(centre, CoreHalf, 0f, top, cell, false);
-                    Add(centre, SpireBaseHalf, top, top + 1.1f, cell, false);
-                    Add(centre, SpireTopHalf, top + 1.1f, top + 2.2f, cell, false);
+                if (!s.Built)
                     continue;
+                float height = s.Kind switch
+                {
+                    StructureKind.Wall => Fortress.WallHeight,
+                    StructureKind.Tower => s.Top + CitadelParts.PlatformHeight,
+                    _ => s.Top,
+                };
+                for (int x = s.X; x < s.X + s.SizeX; x++)
+                for (int z = s.Z; z < s.Z + s.SizeZ; z++)
+                    top[x, z] = height;
+                if (s.Kind == StructureKind.Keep)
+                {
+                    // the base of the spire over the middle of the keep
+                    for (int x = s.X + 1; x < s.X + s.SizeX - 1; x++)
+                    for (int z = s.Z + 1; z < s.Z + s.SizeZ - 1; z++)
+                        top[x, z] = height + 2.2f;
                 }
-                int h = model.Height[r, c];
-                if (h == 0)
-                    continue;
-                float deck = h * CitadelModel.LevelHeight + CitadelParts.PlatformHeight;
-                Add(centre, ColumnHalf, 0f, deck, cell, false);
-                var module = model.Module[r, c];
-                if (module != ModuleType.None)
+                else if (s.Kind == StructureKind.Tower && s.GunBuilt)
                 {
-                    float height = module == ModuleType.Repair ? 2.7f : CitadelParts.PivotHeight(module) + 0.45f;
-                    Add(centre, ModuleHalf, deck, deck + height, cell, true);
+                    int cx = s.X + s.SizeX / 2, cz = s.Z + s.SizeZ / 2;
+                    gunOwner[cx, cz] = s.Id;
+                    gunTop[cx, cz] = height + CitadelParts.PivotHeight(s.Gun) + 0.45f;
                 }
             }
         }
 
-        void Add(Vector3 centre, float half, float bottom, float top, int cell, bool module) => boxes.Add(new Box
-        {
-            Min = new Vector3(centre.x - half, bottom, centre.z - half),
-            Max = new Vector3(centre.x + half, top, centre.z + half),
-            Cell = cell, Module = module,
-        });
-
-        // Distance along the ray (unit direction) to the first box it enters within `length`.
-        // The gun standing on `ownCell` does not block its own shots.
-        public bool Raycast(Vector3 from, Vector3 dir, float length, int ownCell, out float distance)
+        // Distance along the ray (unit direction) to the first solid thing within `length`.
+        // The gun of structure `ownId` does not block its own shots.
+        public bool Raycast(Vector3 from, Vector3 dir, float length, int ownId, out float distance)
         {
             distance = length;
-            bool hit = false;
-            foreach (var b in boxes)
+            if (empty)
+                return false;
+            for (float t = Step * 0.5f; t < length; t += Step)
             {
-                if (b.Module && b.Cell == ownCell)
+                float x = from.x + dir.x * t, z = from.z + dir.z * t;
+                int cx = Mathf.FloorToInt(x) + Fortress.Half, cz = Mathf.FloorToInt(z) + Fortress.Half;
+                if ((uint)cx >= N || (uint)cz >= N)
                     continue;
-                if (Slab(from, dir, b.Min, b.Max, out float t) && t < distance)
+                float y = from.y + dir.y * t;
+                if (y < top[cx, cz] || (gunOwner[cx, cz] != 0 && gunOwner[cx, cz] != ownId && y < gunTop[cx, cz]))
                 {
-                    distance = t;
-                    hit = true;
+                    distance = Mathf.Max(t - Step * 0.5f, 0f);
+                    return true;
                 }
             }
-            return hit;
+            return false;
         }
 
-        public bool Blocked(Vector3 from, Vector3 to, int ownCell)
+        public bool Blocked(Vector3 from, Vector3 to, int ownId)
         {
             Vector3 d = to - from;
             float length = d.magnitude;
-            return length > 1e-4f && Raycast(from, d / length, length, ownCell, out _);
-        }
-
-        // Ray against an axis-aligned box; a ray starting inside counts as hitting at 0.
-        static bool Slab(Vector3 o, Vector3 d, Vector3 min, Vector3 max, out float enter)
-        {
-            float t0 = 0f, t1 = float.MaxValue;
-            enter = 0f;
-            for (int i = 0; i < 3; i++)
-            {
-                if (Mathf.Abs(d[i]) < 1e-8f)
-                {
-                    if (o[i] < min[i] || o[i] > max[i])
-                        return false;
-                    continue;
-                }
-                float inv = 1f / d[i];
-                float a = (min[i] - o[i]) * inv, b = (max[i] - o[i]) * inv;
-                if (a > b)
-                    (a, b) = (b, a);
-                t0 = Mathf.Max(t0, a);
-                t1 = Mathf.Min(t1, b);
-                if (t0 > t1)
-                    return false;
-            }
-            enter = t0;
-            return true;
+            return length > 1e-4f && Raycast(from, d / length, length, ownId, out _);
         }
     }
 }

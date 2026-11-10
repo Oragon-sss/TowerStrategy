@@ -8,22 +8,27 @@ using UnityEngine.Rendering;
 
 namespace TowerStrategy
 {
-    // Mouse/keyboard building: hover a cell to see a ghost (green = allowed, red = not), left click to build.
+    // Mouse/keyboard building. Towers go on any free ground inside the territory (click an existing tower to add
+    // a storey), guns go on tower roofs, walls are dragged from point to point. A ghost shows what will be
+    // built: green = allowed, red = not.
     public sealed partial class CitadelGame
     {
         static readonly (Key key, BuildTool tool)[] ToolKeys =
         {
-            (Key.Digit1, BuildTool.Block), (Key.Digit2, BuildTool.Minigun), (Key.Digit3, BuildTool.Autocannon),
-            (Key.Digit4, BuildTool.HeavyCannon), (Key.Digit5, BuildTool.Repair), (Key.Digit6, BuildTool.Demolish),
+            (Key.Digit1, BuildTool.Tower), (Key.Digit2, BuildTool.Minigun), (Key.Digit3, BuildTool.Autocannon),
+            (Key.Digit4, BuildTool.HeavyCannon), (Key.Digit5, BuildTool.Wall), (Key.Digit6, BuildTool.Demolish),
         };
 
-        public BuildTool Tool { get; private set; } = BuildTool.Block;
+        public BuildTool Tool { get; private set; } = BuildTool.Tower;
         string message;
         float messageTime;
-        int hoverRow = -1, hoverCol = -1;
+        Structure hoverStructure;
+        Vector2Int hoverCell;
+        bool hasHover;
+        Vector2Int? wallStart;
         readonly Dictionary<BuildTool, GameObject> ghosts = new();
         readonly List<Rect> guiRects = new();
-        LineRenderer rangeCircle, deadZoneCircle;
+        LineRenderer rangeCircle, deadZoneCircle, territoryCircle, wallLine;
         Camera cam;
 
         void InitInput()
@@ -31,16 +36,19 @@ namespace TowerStrategy
             if (!Application.isPlaying)
                 return;
             cam = Camera.main;
-            rangeCircle = Circle("RangeCircle", new Color(0.4f, 0.85f, 1.6f, 0.9f));
-            deadZoneCircle = Circle("DeadZoneCircle", new Color(1.6f, 0.45f, 0.3f, 0.8f));
+            rangeCircle = Line("RangeCircle", new Color(0.4f, 0.85f, 1.6f, 0.9f), 96, true);
+            deadZoneCircle = Line("DeadZoneCircle", new Color(1.6f, 0.45f, 0.3f, 0.8f), 96, true);
+            territoryCircle = Line("TerritoryCircle", new Color(1.2f, 1.0f, 0.5f, 0.6f), 128, true);
+            wallLine = Line("WallLine", Color.white, 2, false);
+            wallLine.widthMultiplier = 0.8f;
         }
 
-        LineRenderer Circle(string name, Color color)
+        LineRenderer Line(string name, Color color, int points, bool loop)
         {
             var line = new GameObject(name).AddComponent<LineRenderer>();
             line.transform.SetParent(runtimeRoot, false);
-            line.loop = true;
-            line.positionCount = 96;
+            line.loop = loop;
+            line.positionCount = points;
             line.widthMultiplier = 0.25f;
             line.useWorldSpace = true;
             line.sharedMaterial = palette.FxAdditive;
@@ -54,12 +62,13 @@ namespace TowerStrategy
         void Start()
         {
             if (cam != null && cam.TryGetComponent(out OrbitCamera orbit))
-                orbit.SetView(35f, 32f, 62f, Vector3.zero);
+                orbit.SetView(35f, 34f, 70f, Vector3.zero);
         }
 
         public void SelectTool(BuildTool tool)
         {
             Tool = tool;
+            wallStart = null;
             ShowMessage(null);
         }
 
@@ -69,9 +78,9 @@ namespace TowerStrategy
             messageTime = 3.5f;
         }
 
-        void RaiseCore()
+        void RaiseKeep()
         {
-            TryRaiseCore(out var text);
+            TryRaiseKeep(out var text);
             ShowMessage(text);
         }
 
@@ -86,22 +95,46 @@ namespace TowerStrategy
                     if (keyboard[key].wasPressedThisFrame)
                         SelectTool(tool);
                 if (keyboard.uKey.wasPressedThisFrame)
-                    RaiseCore();
+                    RaiseKeep();
                 if (keyboard.escapeKey.wasPressedThisFrame)
                     SelectTool(BuildTool.None);
             }
 
             UpdateHover(mouse);
-            if (mouse != null && mouse.leftButton.wasPressedThisFrame && hoverRow >= 0 && !PointerOverGui(mouse))
+            if (mouse == null || !hasHover)
+                return;
+            string text = null;
+            if (Tool == BuildTool.Wall)
             {
-                if (CitadelModel.IsCore(hoverRow, hoverCol))
-                    RaiseCore();
-                else if (Tool != BuildTool.None)
+                if (mouse.leftButton.wasPressedThisFrame && !PointerOverGui(mouse))
+                    wallStart = hoverCell;
+                else if (mouse.leftButton.wasReleasedThisFrame && wallStart.HasValue)
                 {
-                    TryBuild(Tool, hoverRow, hoverCol, out var text);
+                    TryBuildWall(wallStart.Value, hoverCell, out text);
+                    wallStart = null;
                     ShowMessage(text);
                 }
+                return;
             }
+            if (!mouse.leftButton.wasPressedThisFrame || PointerOverGui(mouse))
+                return;
+            switch (Tool)
+            {
+                case BuildTool.Tower:
+                    TryBuildTower(hoverCell.x, hoverCell.y, out text);
+                    break;
+                case BuildTool.Minigun:
+                case BuildTool.Autocannon:
+                case BuildTool.HeavyCannon:
+                    TryBuildGun(hoverStructure, Fortress.ToGun(Tool), out text);
+                    break;
+                case BuildTool.Demolish:
+                    TryDemolish(hoverStructure, out text);
+                    break;
+                default:
+                    return;
+            }
+            ShowMessage(text);
         }
 
         bool PointerOverGui(Mouse mouse)
@@ -114,81 +147,115 @@ namespace TowerStrategy
             return false;
         }
 
+        // What is under the cursor: the nearest structure the ray hits, otherwise the ground cell.
         void UpdateHover(Mouse mouse)
         {
-            hoverRow = hoverCol = -1;
+            hoverStructure = null;
+            hasHover = false;
             foreach (var g in ghosts.Values)
                 g.SetActive(false);
-            if (rangeCircle != null)
-                rangeCircle.enabled = deadZoneCircle.enabled = false;
+            if (rangeCircle == null)
+                return;
+            rangeCircle.enabled = deadZoneCircle.enabled = wallLine.enabled = false;
+            territoryCircle.enabled = Tool != BuildTool.None && Tool != BuildTool.Demolish;
+            if (territoryCircle.enabled)
+                SetCircle(territoryCircle, Vector3.up * 0.2f, Fortress.TerritoryRadius);
             if (cam == null || mouse == null || PointerOverGui(mouse))
                 return;
 
             Ray ray = cam.ScreenPointToRay(mouse.position.ReadValue());
             float best = float.MaxValue;
-            for (int r = 0; r < CitadelModel.Size; r++)
-            for (int c = 0; c < CitadelModel.Size; c++)
-                if (view.ColumnBounds(r, c).IntersectRay(ray, out float d) && d < best)
+            foreach (var s in Fortress.Structures)
+                if (view.Bounds(s).IntersectRay(ray, out float d) && d < best)
                 {
                     best = d;
-                    hoverRow = r;
-                    hoverCol = c;
+                    hoverStructure = s;
                 }
-            if (hoverRow < 0)
+            if (hoverStructure != null && Tool != BuildTool.Wall)
+            {
+                hoverCell = new Vector2Int(hoverStructure.X + hoverStructure.SizeX / 2, hoverStructure.Z + hoverStructure.SizeZ / 2);
+                hasHover = true;
+            }
+            else if (ray.direction.y < -1e-4f)
+            {
+                Vector3 p = ray.origin + ray.direction * (-ray.origin.y / ray.direction.y);
+                hoverCell = new Vector2Int(Fortress.ToCell(p.x), Fortress.ToCell(p.z));
+                hasHover = Fortress.InGrid(hoverCell.x, hoverCell.y);
+            }
+            if (!hasHover)
                 return;
-
             UpdateGhost();
             UpdateRangeCircle();
         }
 
         void UpdateGhost()
         {
-            if (Tool == BuildTool.None || Tool == BuildTool.Demolish || CitadelModel.IsCore(hoverRow, hoverCol))
+            Vector3 cell = Fortress.CellCenter(hoverCell.x, hoverCell.y);
+            if (Tool == BuildTool.Wall)
+            {
+                var from = wallStart ?? hoverCell;
+                bool ok = CanBuildWall(from, hoverCell, out _, out var cells);
+                var line = Fortress.WallLine(from, hoverCell);
+                wallLine.SetPosition(0, Fortress.CellCenter(line[0].x, line[0].y) + Vector3.up * 1.4f);
+                wallLine.SetPosition(1, Fortress.CellCenter(line[^1].x, line[^1].y) + Vector3.up * 1.4f + (line.Count == 1 ? Vector3.forward * 0.4f : Vector3.zero));
+                wallLine.startColor = wallLine.endColor = ok ? Hologram.AllowedColor * 1.5f : Hologram.DeniedColor * 1.5f;
+                wallLine.enabled = true;
                 return;
-            bool ok = CanBuild(Tool, hoverRow, hoverCol, out _);
+            }
+            var gun = Fortress.ToGun(Tool);
+            if (Tool != BuildTool.Tower && gun == ModuleType.None)
+                return;
+            bool allowed;
+            Vector3 at;
+            if (Tool == BuildTool.Tower)
+            {
+                allowed = CanBuildTower(hoverCell.x, hoverCell.y, out _, out _);
+                at = hoverStructure != null ? hoverStructure.Center + Vector3.up * view.Top(hoverStructure) : cell;
+            }
+            else
+            {
+                if (hoverStructure == null || hoverStructure.Kind != StructureKind.Tower)
+                    return;
+                allowed = CanBuildGun(hoverStructure, gun, out _);
+                at = hoverStructure.Center + Vector3.up * (view.Top(hoverStructure) + CitadelParts.PlatformHeight);
+            }
             var ghost = Ghost(Tool);
-            Vector3 top = CitadelModel.CellCenter(hoverRow, hoverCol) + Vector3.up * view.ColumnTop(hoverRow, hoverCol);
-            ghost.transform.position = Tool == BuildTool.Block ? top : top + Vector3.up * CitadelParts.PlatformHeight;
+            ghost.transform.position = at;
             var yaw = ghost.transform.Find("Yaw");
             if (yaw != null)
-                yaw.localRotation = CitadelView.Outward(hoverRow, hoverCol);
+                yaw.localRotation = FortressView.Outward(at);
             ghost.SetActive(true);
-            Hologram.SetProgress(ghost, 1f, ok ? Hologram.AllowedColor : Hologram.DeniedColor);
+            Hologram.SetProgress(ghost, 1f, allowed ? Hologram.AllowedColor : Hologram.DeniedColor);
         }
 
         GameObject Ghost(BuildTool tool)
         {
             if (ghosts.TryGetValue(tool, out var ghost))
                 return ghost;
-            ghost = tool == BuildTool.Block
-                ? CitadelParts.Block(runtimeRoot, palette)
-                : CitadelParts.Module(runtimeRoot, CitadelModel.ToModule(tool), palette).Root;
+            ghost = tool == BuildTool.Tower
+                ? CitadelParts.TowerBlock(runtimeRoot, palette)
+                : CitadelParts.Module(runtimeRoot, Fortress.ToGun(tool), palette).Root;
             ghost.name = "Ghost_" + tool;
             Hologram.Apply(ghost, palette.Hologram);
             ghosts[tool] = ghost;
             return ghost;
         }
 
-        // Shows how far the hovered weapon (or the one about to be built) reaches, and the ring right around
-        // the column it cannot hit because its barrel does not dip that low.
+        // Shows how far the hovered gun (or the one about to be built) reaches, and the ring right around
+        // the tower it cannot hit because its barrel does not dip that low.
         void UpdateRangeCircle()
         {
-            int r = hoverRow, c = hoverCol;
-            if (CitadelModel.IsCore(r, c))
+            var s = hoverStructure;
+            if (s == null || s.Kind != StructureKind.Tower)
                 return;
-            var module = Model.Module[r, c];
-            int height = Model.Height[r, c];
-            var toolModule = CitadelModel.ToModule(Tool);
-            if (toolModule != ModuleType.None && module == ModuleType.None)
-                module = toolModule;
-            else if (Tool == BuildTool.Block && module != ModuleType.None)
-                height++;
-            float range = WeaponStats.Range(module, height);
+            var gun = s.Gun != ModuleType.None ? s.Gun : Fortress.ToGun(Tool);
+            int levels = s.Levels + (Tool == BuildTool.Tower && s.Gun != ModuleType.None ? 1 : 0);
+            float range = WeaponStats.Range(gun, levels);
             if (range <= 0f)
                 return;
-            Vector3 centre = CitadelModel.CellCenter(r, c) + Vector3.up * 0.25f;
+            Vector3 centre = s.Center + Vector3.up * 0.25f;
             SetCircle(rangeCircle, centre, range);
-            SetCircle(deadZoneCircle, centre, WeaponStats.DeadZone(module, height));
+            SetCircle(deadZoneCircle, centre, WeaponStats.DeadZone(gun, levels));
         }
 
         static void SetCircle(LineRenderer line, Vector3 centre, float radius)

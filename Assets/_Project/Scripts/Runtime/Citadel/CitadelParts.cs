@@ -127,24 +127,9 @@ namespace TowerStrategy.Citadel
         public static ModuleRig Module(Transform parent, ModuleType type, CitadelPalette p)
         {
             var rig = new ModuleRig { Type = type };
-            var t = new GameObject(CitadelModel.ModuleName(type)).transform;
+            var t = new GameObject(Fortress.GunName(type)).transform;
             t.SetParent(parent, false);
             rig.Root = t.gameObject;
-
-            if (type == ModuleType.Repair)
-            {
-                Part(t, Box(2.1f, 0.7f, 2.1f, 0.22f), p.Panel, new Vector3(0f, 0.35f, 0f));
-                FourCorners(t, Box(0.45f, 0.72f, 0.45f, 0.12f), p.Trim, 0.88f, 0.36f);
-                Part(t, MeshFactory.Torus(0.82f, 0.05f), p.Glow, new Vector3(0f, 0.72f, 0f));
-                Part(t, MeshFactory.Frustum(0.42f, 0.3f, 1.3f), p.Panel, new Vector3(0f, 1.35f, 0f));
-                Part(t, Cyl(0.5f, 0.15f), p.Trim, new Vector3(0f, 2.05f, 0f));
-                var ring = Group(t, "Yaw", new Vector3(0f, 1.7f, 0f));
-                Part(ring, MeshFactory.Torus(0.85f, 0.09f), p.Teal, Vector3.zero);
-                Part(ring, MeshFactory.Torus(0.6f, 0.06f), p.Teal, Vector3.zero, Quaternion.Euler(70f, 0f, 0f));
-                Part(t, MeshFactory.Sphere(0.55f), p.Teal, new Vector3(0f, 2.45f, 0f));
-                rig.Yaw = ring;
-                return rig;
-            }
 
             // Pedestal shared by all guns: a narrow column so the barrel can dip over it.
             Part(t, MeshFactory.Frustum(1.05f, 0.95f, 0.24f), p.Frame, new Vector3(0f, 0.12f, 0f));
@@ -262,6 +247,52 @@ namespace TowerStrategy.Citadel
             rig.Barrel = barrel;
             rig.BarrelRest = barrel.localPosition;
             rig.Muzzle = Group(barrel, "Muzzle", new Vector3(0f, 0f, 3.07f));
+        }
+
+        // A tower storey and roof: the 4 m block art squeezed onto the 3 m tower footprint.
+        public const float TowerScale = Fortress.TowerSize / 4f;
+
+        public static GameObject TowerBlock(Transform parent, CitadelPalette p)
+        {
+            var block = Block(parent, p);
+            block.transform.localScale = new Vector3(TowerScale, 1f, TowerScale);
+            return block;
+        }
+
+        public static GameObject TowerPlatform(Transform parent, CitadelPalette p)
+        {
+            var platform = Platform(parent, p);
+            platform.transform.localScale = new Vector3(TowerScale, 1f, TowerScale);
+            return platform;
+        }
+
+        // One metre of wall: a post in the middle of its cell; origin at the ground.
+        // Links to the neighbours are added separately (WallLink) because they depend on what stands around.
+        public static GameObject WallPost(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("Wall").transform;
+            t.SetParent(parent, false);
+            Part(t, Box(1.02f, 0.3f, 1.02f, 0.08f), p.Frame, new Vector3(0f, 0.15f, 0f));
+            Part(t, Box(0.86f, 2.2f, 0.86f, 0.14f), p.Panel, new Vector3(0f, 1.35f, 0f));
+            Part(t, Box(1.0f, 0.24f, 1.0f, 0.08f), p.Trim, new Vector3(0f, 2.55f, 0f));
+            Group(t, "Links", Vector3.zero);
+            return t.gameObject;
+        }
+
+        // Half a wall span from a post towards a neighbour `length` metres away; two halves meet in the middle.
+        public static void WallLink(Transform links, CitadelPalette p, Vector3 direction, float length)
+        {
+            var rot = Quaternion.LookRotation(direction);
+            float half = length * 0.5f;
+            Vector3 mid = direction * (half * 0.5f + 0.2f);
+            float span = half - 0.4f + 0.02f;
+            if (span <= 0.02f)
+                span = 0.12f;
+            Part(links, Box(0.62f, 2.1f, span + 0.4f, 0.06f), p.Panel, mid + Vector3.up * 1.3f, rot);
+            Part(links, Box(0.74f, 0.26f, span + 0.4f, 0.06f), p.Frame, mid + Vector3.up * 0.13f, rot);
+            Part(links, Box(0.78f, 0.14f, span + 0.4f, 0.05f), p.Frame, mid + Vector3.up * 2.42f, rot);
+            Part(links, Box(0.16f, 0.5f, 0.1f, 0.04f), p.Glow, direction * half * 0.5f + rot * new Vector3(0.33f, 1.5f, 0f), rot);
+            Part(links, Box(0.16f, 0.5f, 0.1f, 0.04f), p.Glow, direction * half * 0.5f + rot * new Vector3(-0.33f, 1.5f, 0f), rot);
         }
 
         // Ground floor of the core; origin at the ground.

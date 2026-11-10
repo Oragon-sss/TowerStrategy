@@ -39,7 +39,6 @@ namespace TowerStrategy.Combat
     public static class WeaponStats
     {
         public const float RangePerLevel = 3f;
-        public const float RepairPerSecond = 4f;
         public const float GroundAimHeight = 0.7f;
 
         // Lowest elevations keep the muzzle above the platform deck (checked against the rigs in CitadelParts).
@@ -103,7 +102,7 @@ namespace TowerStrategy.Combat
             float forward = CitadelParts.PivotOffset(type).z;
             float roofEdge = Mathf.Atan2(CitadelParts.PivotHeight(type), CitadelCover.ColumnHalf - forward) * Mathf.Rad2Deg;
             float dip = Mathf.Min(-w.MinElevation, roofEdge);
-            float drop = height * CitadelModel.LevelHeight + CitadelParts.PlatformHeight + CitadelParts.PivotHeight(type) - GroundAimHeight;
+            float drop = height * Fortress.LevelHeight + CitadelParts.PlatformHeight + CitadelParts.PivotHeight(type) - GroundAimHeight;
             return forward + drop / Mathf.Tan(dip * Mathf.Deg2Rad);
         }
     }

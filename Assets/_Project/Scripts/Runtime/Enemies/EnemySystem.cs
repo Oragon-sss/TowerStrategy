@@ -25,9 +25,11 @@ namespace TowerStrategy.Enemies
         public float Health;
         public Vector3 Position;
         public Vector3 Velocity;
-        public float CitadelDistance;
+        public Vector3 Facing;
+        public float CitadelDistance;   // path distance to the nearest thing it would attack: how dangerous it is
         public bool Attacking;
         public float AttackTimer;
+        public Structure Target;        // what it is gnawing at
         public bool Dead;
         // Fire planning (TurretSystem): damage already flying at this bug, damage per second of the guns
         // aiming at it, and how many other bugs crowd around it.
@@ -36,7 +38,8 @@ namespace TowerStrategy.Enemies
         public Vector3 AimPoint => Position + Vector3.up * Kind.AimHeight;
     }
 
-    // All enemies are simulated here in one loop: walk to the nearest built part of the citadel, push apart, attack.
+    // All enemies are simulated here in one loop: follow the path field downhill, push apart, and attack
+    // whatever structure stands in the way (a wall across the path, a tower, a module, the keep).
     public sealed class EnemySystem
     {
         public readonly List<EnemyAgent> Alive = new();
@@ -47,7 +50,8 @@ namespace TowerStrategy.Enemies
 
         public EnemyAgent Spawn(EnemyKind kind, Vector3 position)
         {
-            var go = UnityEngine.Object.Instantiate(kind.Prefab, position, Quaternion.LookRotation(-new Vector3(position.x, 0f, position.z)), root);
+            Vector3 facing = -new Vector3(position.x, 0f, position.z).normalized;
+            var go = UnityEngine.Object.Instantiate(kind.Prefab, position, Quaternion.LookRotation(facing), root);
             var agent = new EnemyAgent
             {
                 Kind = kind,
@@ -55,6 +59,7 @@ namespace TowerStrategy.Enemies
                 Animator = go.GetComponentInChildren<Animator>(),
                 Health = kind.MaxHealth,
                 Position = position,
+                Facing = facing,
                 AttackTimer = UnityEngine.Random.value * kind.AttackInterval,
             };
             if (agent.Animator != null)
@@ -77,20 +82,26 @@ namespace TowerStrategy.Enemies
             return true;
         }
 
-        public void Tick(float dt, CitadelModel model, Action<float> damageCore, bool frozen)
+        public void Tick(float dt, Fortress fortress, NavField nav, Action<Structure, float> damage, bool frozen)
         {
             Alive.RemoveAll(e => e.Dead);
             for (int i = 0; i < Alive.Count; i++)
             {
                 var e = Alive[i];
-                e.CitadelDistance = model.DistanceToCitadel(e.Position);
-                Vector3 toCentre = -new Vector3(e.Position.x, 0f, e.Position.z);
-                Vector3 dir = toCentre.sqrMagnitude > 1e-4f ? toCentre.normalized : Vector3.forward;
                 Vector3 before = e.Position;
+                e.CitadelDistance = nav.DistanceAt(e.Position);
 
-                bool inReach = e.CitadelDistance <= e.Kind.Radius + 0.2f;
-                if (!inReach && !frozen)
-                    e.Position += dir * Mathf.Min(e.Kind.Speed * dt, e.CitadelDistance - e.Kind.Radius);
+                // What is in the way? The structure it stands in (built over it), or the first one ahead.
+                Vector3 dir = nav.Direction(e.Position);
+                Structure blocker = fortress.At(e.Position);
+                float reach = e.Kind.Radius * 0.5f + 0.6f;
+                for (float d = 0.5f; blocker == null && d <= reach; d += 0.5f)
+                    blocker = fortress.At(e.Position + dir * d);
+                if (blocker != null && blocker.Destroyed)
+                    blocker = null;
+
+                if (blocker == null && !frozen)
+                    e.Position += dir * (e.Kind.Speed * dt);
 
                 // Keep bodies from overlapping.
                 for (int j = 0; j < Alive.Count; j++)
@@ -108,26 +119,28 @@ namespace TowerStrategy.Enemies
                     float push = (min - dist) * (o.Kind.Radius / (e.Kind.Radius + o.Kind.Radius));
                     e.Position += d / dist * Mathf.Min(push, 0.5f);
                 }
-                // Never get pushed into the citadel.
-                float after = model.DistanceToCitadel(e.Position);
-                if (after < e.Kind.Radius * 0.8f)
+                // Never get pushed into a structure.
+                if (fortress.At(e.Position) != null && fortress.At(before) == null)
                     e.Position = before;
 
-                e.Velocity = dt > 0f ? (e.Position - before) / dt : Vector3.zero;
-                e.Attacking = inReach && !frozen;
+                e.Velocity = dt > 0f ? Vector3.Lerp(e.Velocity, (e.Position - before) / dt, 1f - Mathf.Exp(-10f * dt)) : Vector3.zero;
+                e.Target = blocker;
+                e.Attacking = blocker != null && !frozen;
                 if (e.Attacking)
                 {
                     e.AttackTimer += dt;
                     if (e.AttackTimer >= e.Kind.AttackInterval)
                     {
                         e.AttackTimer -= e.Kind.AttackInterval;
-                        damageCore(e.Kind.Damage);
+                        damage(blocker, e.Kind.Damage);
                     }
                 }
 
+                e.Facing = Vector3.RotateTowards(e.Facing, dir, Mathf.PI * 2f * dt, 0f);
                 var t = e.GameObject.transform;
                 t.position = e.Position;
-                t.rotation = Quaternion.RotateTowards(t.rotation, Quaternion.LookRotation(dir), 360f * dt);
+                if (e.Facing.sqrMagnitude > 1e-4f)
+                    t.rotation = Quaternion.LookRotation(e.Facing);
                 if (e.Animator != null)
                 {
                     e.Animator.SetBool(EnemyAnimatorParams.AttackingHash, e.Attacking);

@@ -1,0 +1,211 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace TowerStrategy.Citadel
+{
+    // Scene objects of the fortress, one visual per structure. Also holds pieces still under construction.
+    public sealed class FortressView
+    {
+        sealed class Visual
+        {
+            public GameObject Root;
+            public readonly List<GameObject> Levels = new();
+            public GameObject Roof;      // tower platform or keep spire
+            public ModuleRig Gun;
+            public float Top;
+        }
+
+        static readonly Vector2Int[] Around =
+        {
+            new(1, 0), new(-1, 0), new(0, 1), new(0, -1), new(1, 1), new(1, -1), new(-1, 1), new(-1, -1),
+        };
+
+        readonly Transform root;
+        readonly CitadelPalette palette;
+        readonly Fortress fortress;
+        readonly Dictionary<Structure, Visual> visuals = new();
+
+        public FortressView(Transform root, CitadelPalette palette, Fortress fortress)
+        {
+            this.root = root;
+            this.palette = palette;
+            this.fortress = fortress;
+            var keep = fortress.Keep;
+            var v = Create(keep);
+            for (int i = 0; i < keep.Levels; i++)
+                AddLevel(keep);
+            v.Roof = CitadelParts.Spire(v.Root.transform, palette);
+            SetTop(keep, keep.Top);
+        }
+
+        Visual Create(Structure s)
+        {
+            var v = new Visual { Root = new GameObject($"{s.Kind}_{s.Id}") };
+            v.Root.transform.SetParent(root, false);
+            v.Root.transform.position = s.Center;
+            visuals[s] = v;
+            return v;
+        }
+
+        Visual Get(Structure s) => visuals.TryGetValue(s, out var v) ? v : Create(s);
+
+        // Adds one storey (keep or tower) at the current height and returns it so it can be shown as a hologram.
+        public GameObject AddLevel(Structure s)
+        {
+            var v = Get(s);
+            int n = v.Levels.Count;
+            GameObject part;
+            if (s.Kind == StructureKind.Keep)
+                part = n == 0 ? CitadelParts.CoreBase(v.Root.transform, palette) : CitadelParts.CoreSegment(v.Root.transform, palette);
+            else
+                part = CitadelParts.TowerBlock(v.Root.transform, palette);
+            part.transform.localPosition = Vector3.up * (n * Fortress.LevelHeight);
+            v.Levels.Add(part);
+            if (s.Kind == StructureKind.Tower && v.Roof == null)
+            {
+                v.Roof = CitadelParts.TowerPlatform(v.Root.transform, palette);
+                SetTop(s, v.Top);
+            }
+            return part;
+        }
+
+        public GameObject Roof(Structure s) => Get(s).Roof;
+
+        // Moves the roof (and the gun on it) to a height; used while a storey is rising underneath.
+        public void SetTop(Structure s, float top)
+        {
+            var v = Get(s);
+            v.Top = top;
+            if (v.Roof != null)
+                v.Roof.transform.localPosition = Vector3.up * top;
+            if (v.Gun != null)
+                v.Gun.Root.transform.localPosition = Vector3.up * (top + CitadelParts.PlatformHeight);
+        }
+
+        public float Top(Structure s) => Get(s).Top;
+
+        public void RemoveTopLevel(Structure s)
+        {
+            var v = Get(s);
+            if (v.Levels.Count == 0)
+                return;
+            Util.Destroy(v.Levels[^1]);
+            v.Levels.RemoveAt(v.Levels.Count - 1);
+            SetTop(s, v.Levels.Count * Fortress.LevelHeight);
+        }
+
+        public ModuleRig AddGun(Structure s, ModuleType type)
+        {
+            var v = Get(s);
+            v.Gun = CitadelParts.Module(v.Root.transform, type, palette);
+            v.Gun.Yaw.localRotation = Outward(s.Center);
+            SetTop(s, v.Top);
+            return v.Gun;
+        }
+
+        public ModuleRig Gun(Structure s) => Get(s).Gun;
+
+        public void RemoveGun(Structure s)
+        {
+            var v = Get(s);
+            if (v.Gun == null)
+                return;
+            Util.Destroy(v.Gun.Root);
+            v.Gun = null;
+        }
+
+        // New turrets face away from the keep.
+        public static Quaternion Outward(Vector3 position) =>
+            Quaternion.Euler(0f, position.sqrMagnitude > 0.01f ? Mathf.Atan2(position.x, position.z) * Mathf.Rad2Deg : 0f, 0f);
+
+        public GameObject AddWall(Structure s)
+        {
+            var v = Get(s);
+            var post = CitadelParts.WallPost(v.Root.transform, palette);
+            v.Levels.Add(post);
+            v.Top = Fortress.WallHeight;
+            return post;
+        }
+
+        // Rebuilds the spans from a wall post to whatever stands next to it. Call for a wall and its
+        // neighbours whenever something is built or removed beside them.
+        public void RefreshWallLinks(Structure s)
+        {
+            if (s.Kind != StructureKind.Wall || !visuals.TryGetValue(s, out var v) || v.Levels.Count == 0)
+                return;
+            var post = v.Levels[0];
+            var links = post.transform.Find("Links");
+            for (int i = links.childCount - 1; i >= 0; i--)
+                Util.Destroy(links.GetChild(i).gameObject);
+            var sample = post.GetComponentInChildren<Renderer>();
+            foreach (var d in Around)
+            {
+                var n = fortress.At(s.X + d.x, s.Z + d.y);
+                if (n == null || n == s)
+                    continue;
+                bool diagonal = d.x != 0 && d.y != 0;
+                if (diagonal)
+                {
+                    // only wall to wall, and not where a straight neighbour already closes the corner
+                    if (n.Kind != StructureKind.Wall || IsWall(s.X + d.x, s.Z) || IsWall(s.X, s.Z + d.y))
+                        continue;
+                }
+                CitadelParts.WallLink(links, palette, new Vector3(d.x, 0f, d.y).normalized, diagonal ? 1.4142f : 1f);
+            }
+            // New spans take the look the post currently has (hologram while it is being built).
+            if (post.TryGetComponent(out HologramState state) && state.Active)
+            {
+                var hologram = sample.sharedMaterial;
+                Hologram.Restore(post);
+                Hologram.Apply(post, hologram);
+            }
+        }
+
+        bool IsWall(int x, int z) => fortress.At(x, z) is { Kind: StructureKind.Wall };
+
+        public void RefreshWallsAround(Structure s)
+        {
+            for (int x = s.X - 1; x <= s.X + s.SizeX; x++)
+            for (int z = s.Z - 1; z <= s.Z + s.SizeZ; z++)
+            {
+                var n = fortress.At(x, z);
+                if (n != null && n.Kind == StructureKind.Wall)
+                    RefreshWallLinks(n);
+            }
+        }
+
+        public GameObject RootOf(Structure s) => Get(s).Root;
+
+        public void Remove(Structure s)
+        {
+            if (!visuals.TryGetValue(s, out var v))
+                return;
+            Util.Destroy(v.Root);
+            visuals.Remove(s);
+        }
+
+        // World-space box of a structure (mouse picking, health bars).
+        public Bounds Bounds(Structure s)
+        {
+            float top = Mathf.Max(Get(s).Top, 0.3f);
+            if (s.Kind == StructureKind.Keep)
+                top += 2f;
+            else if (s.Kind == StructureKind.Tower)
+                top += Get(s).Gun != null ? 3.2f : 0.5f;
+            return new Bounds(s.Center + Vector3.up * top * 0.5f, new Vector3(s.SizeX, top, s.SizeZ));
+        }
+    }
+
+    public static class Util
+    {
+        public static void Destroy(Object obj)
+        {
+            if (obj == null)
+                return;
+            if (Application.isPlaying)
+                Object.Destroy(obj);
+            else
+                Object.DestroyImmediate(obj);
+        }
+    }
+}

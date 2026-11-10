@@ -6,49 +6,56 @@ using UnityEngine;
 
 namespace TowerStrategy
 {
-    // Test build of the slice: the citadel with construction, automatic weapons and test waves of bugs.
+    // Test build of the slice: a fortress-city around the keep, free building of defences, automatic weapons
+    // and test waves of bugs that path around or gnaw through whatever is built.
     // All simulation runs through Tick(dt) so it can also be driven from editor tests.
     public sealed partial class CitadelGame : MonoBehaviour
     {
         const float SpawnRadius = 95f;
         const int MaxEnemies = 260;
+        const float NavRefresh = 0.5f;   // the path field follows wall damage at most this often
 
         [SerializeField] CitadelPalette palette = new();
         [SerializeField] WeaponSounds sounds = new();
         [SerializeField] GameObject smallBugPrefab;
         [SerializeField] GameObject heavyBugPrefab;
         [SerializeField] int startMetal = 500;
-        [SerializeField] float coreMaxHealth = 2000f;
 
-        public CitadelModel Model { get; private set; }
+        public Fortress Fortress { get; private set; }
         public int Metal { get; private set; }
-        public float CoreHealth { get; private set; }
-        public float CoreMaxHealth => coreMaxHealth;
         public int Kills { get; private set; }
         public bool GameOver { get; private set; }
         public int WaveNumber { get; private set; }
         public bool AutoWaves = true;
+        public bool GunsEnabled = true;   // test switch
         public int EnemyCount => enemies.Alive.Count;
         public IReadOnlyList<BuildJob> Jobs => construction.Jobs;
+        public ConstructionSystem Construction => construction;
         public TurretSystem Turrets => turrets;
+        public NavField Nav => nav;
         public IReadOnlyList<EnemyAgent> Enemies => enemies.Alive;
 
-        CitadelView view;
+        FortressView view;
         ConstructionSystem construction;
         EnemySystem enemies;
         TurretSystem turrets;
         FxSystem fx;
+        NavField nav;
         EnemyKind smallKind, heavyKind;
         Transform runtimeRoot;
         float waveTimer = 5f;
+        int navVersion = -1;
+        float navTimer;
+        bool navDamaged;
 
         static readonly Color BuildFlash = new(0.6f, 1.6f, 3f, 0.8f);
+        static readonly Color RubbleColor = new(0.6f, 0.55f, 0.5f, 0.7f);
 
         void Awake() => Init();
 
         public void Init()
         {
-            if (Model != null)
+            if (Fortress != null)
                 return;
             runtimeRoot = new GameObject("Runtime").transform;
             runtimeRoot.SetParent(transform, false);
@@ -58,26 +65,29 @@ namespace TowerStrategy
                 t.SetParent(runtimeRoot, false);
                 return t;
             }
-            var citadelRoot = Child("Citadel");
+            var fortressRoot = Child("Fortress");
             var enemyRoot = Child("Enemies");
             var fxRoot = Child("Effects");
 
-            Model = new CitadelModel { CoreLevel = 2 };
-            Model.Height[2, 1] = 1;
-            Model.Module[2, 1] = ModuleType.Minigun;
-            view = new CitadelView(citadelRoot, palette, Model);
+            Fortress = new Fortress(2);
+            view = new FortressView(fortressRoot, palette, Fortress);
             construction = new ConstructionSystem();
+            nav = new NavField();
             fx = new FxSystem(fxRoot, palette.FxAdditive, palette.FxAlpha);
             enemies = new EnemySystem(enemyRoot);
             enemies.Killed += OnKilled;
             turrets = new TurretSystem(fxRoot, palette, fx, sounds);
-            for (int r = 0; r < CitadelModel.Size; r++)
-            for (int c = 0; c < CitadelModel.Size; c++)
-                if (Model.Module[r, c] != ModuleType.None)
-                    turrets.Add(r, c, view.Module(r, c));
+
+            // The starting defence: one finished tower with a minigun west of the keep.
+            var tower = Fortress.Add(StructureKind.Tower, Fortress.ToCell(-8f), Fortress.ToCell(-1f), Fortress.TowerSize, Fortress.TowerSize, 1);
+            view.AddLevel(tower);
+            view.SetTop(tower, tower.Top);
+            Fortress.Finish(tower);
+            tower.Gun = ModuleType.Minigun;
+            tower.GunBuilt = true;
+            turrets.Add(tower, view.AddGun(tower, tower.Gun));
 
             Metal = startMetal;
-            CoreHealth = coreMaxHealth;
             smallKind = new EnemyKind
             {
                 Name = "Рядовой жук", Prefab = smallBugPrefab, MaxHealth = 30f, Armor = 0f, Speed = 4.5f, Radius = 1f,
@@ -107,133 +117,43 @@ namespace TowerStrategy
                 construction.Tick(dt, OnJobProgress, OnJobComplete);
                 TickWaves(dt);
             }
-            enemies.Tick(dt, Model, DamageCore, false);
-            if (!GameOver)
-                turrets.Tick(dt, Model, enemies, HealCore);
+            RefreshNav(dt);
+            enemies.Tick(dt, Fortress, nav, Damage, false);
+            if (!GameOver && GunsEnabled)
+                turrets.Tick(dt, Fortress, enemies);
             fx.Tick(dt);
+        }
+
+        // The path field is rebuilt at once when the layout changes and now and then while walls are being gnawed.
+        void RefreshNav(float dt)
+        {
+            navTimer -= dt;
+            if (navVersion == Fortress.Version && !(navDamaged && navTimer <= 0f))
+                return;
+            nav.Rebuild(Fortress);
+            navVersion = Fortress.Version;
+            navDamaged = false;
+            navTimer = NavRefresh;
         }
 
         // ---------- building ----------
 
-        public int Cost(BuildTool tool, int r, int c) => tool switch
+        bool Pay(int cost, out string message)
         {
-            BuildTool.Block => CitadelModel.BlockCost(Model.Height[r, c] + 1),
-            BuildTool.Demolish => 0,
-            _ => CitadelModel.ModuleCost(CitadelModel.ToModule(tool)),
-        };
-
-        public bool CanBuild(BuildTool tool, int r, int c, out string reason)
-        {
-            reason = null;
+            message = null;
             if (GameOver)
-                reason = "Цитадель пала";
-            else if (!CitadelModel.Inside(r, c))
-                reason = "Вне сетки цитадели";
-            else if (CitadelModel.IsCore(r, c))
-                reason = "Ядро поднимается кнопкой «Ядро ↑» (клавиша U)";
-            else if (construction.IsBusy(r, c))
-                reason = "Здесь уже идёт стройка";
-            if (reason != null)
+                message = "Крепость пала";
+            else if (Metal < cost)
+                message = $"Не хватает металла: нужно {cost}";
+            if (message != null)
                 return false;
-
-            int h = Model.Height[r, c];
-            switch (tool)
-            {
-                case BuildTool.Block:
-                    if (h >= Model.Cap(r, c))
-                        reason = Model.Cap(r, c) <= 0
-                            ? "Внешнее кольцо откроется, когда ядро станет выше"
-                            : "Выше нельзя: колонна не может быть выше ядра минус кольцо. Поднимите ядро";
-                    else if (h == 0 && !NearBuiltOrPending(r, c))
-                        reason = "Новая колонна ставится только рядом с постройками";
-                    break;
-                case BuildTool.Minigun:
-                case BuildTool.Autocannon:
-                case BuildTool.HeavyCannon:
-                case BuildTool.Repair:
-                    if (h < 1)
-                        reason = "Модуль ставится на платформу: сначала постройте блок";
-                    else if (Model.Module[r, c] != ModuleType.None)
-                        reason = "На этой платформе уже есть модуль";
-                    break;
-                case BuildTool.Demolish:
-                    if (h == 0)
-                        reason = "Здесь нечего сносить";
-                    return reason == null;
-                default:
-                    reason = "Выберите, что строить";
-                    break;
-            }
-            if (reason == null && Metal < Cost(tool, r, c))
-                reason = $"Не хватает металла: нужно {Cost(tool, r, c)}";
-            return reason == null;
-        }
-
-        public bool TryBuild(BuildTool tool, int r, int c, out string message)
-        {
-            if (!CanBuild(tool, r, c, out message))
-                return false;
-            if (tool == BuildTool.Demolish)
-            {
-                message = Demolish(r, c);
-                return true;
-            }
-
-            Metal -= Cost(tool, r, c);
-            var job = new BuildJob { Row = r, Col = c };
-            if (tool == BuildTool.Block)
-            {
-                job.Kind = JobKind.Block;
-                job.StartTop = Model.Height[r, c] * CitadelModel.LevelHeight;
-                bool first = Model.Height[r, c] == 0;
-                job.Pieces.Add(view.AddBlock(r, c));
-                if (first)
-                    job.Pieces.Add(view.Platform(r, c));
-            }
-            else
-            {
-                job.Kind = JobKind.Module;
-                job.Module = CitadelModel.ToModule(tool);
-                job.Pieces.Add(view.AddModule(r, c, job.Module).Root);
-            }
-            Enqueue(job);
-            message = $"{job.Title}: строится";
-            return true;
-        }
-
-        public bool CanRaiseCore(out string reason)
-        {
-            reason = null;
-            if (GameOver)
-                reason = "Цитадель пала";
-            else if (construction.IsBusy(CitadelModel.Center, CitadelModel.Center))
-                reason = "Ядро уже строится";
-            else if (Model.CoreLevel >= CitadelModel.MaxCoreLevel)
-                reason = "Ядро уже максимальной высоты";
-            else if (Metal < CitadelModel.CoreCost(Model.CoreLevel + 1))
-                reason = $"Не хватает металла: нужно {CitadelModel.CoreCost(Model.CoreLevel + 1)}";
-            return reason == null;
-        }
-
-        public bool TryRaiseCore(out string message)
-        {
-            if (!CanRaiseCore(out message))
-                return false;
-            Metal -= CitadelModel.CoreCost(Model.CoreLevel + 1);
-            var job = new BuildJob
-            {
-                Kind = JobKind.Core, Row = CitadelModel.Center, Col = CitadelModel.Center,
-                StartTop = Model.CoreLevel * CitadelModel.LevelHeight,
-            };
-            job.Pieces.Add(view.AddCoreSegment());
-            Enqueue(job);
-            message = $"Ядро: строится уровень {Model.CoreLevel + 1}";
+            Metal -= cost;
             return true;
         }
 
         void Enqueue(BuildJob job)
         {
-            job.Duration = ConstructionSystem.Duration(job.Kind);
+            job.Duration = ConstructionSystem.Duration(job);
             foreach (var piece in job.Pieces)
             {
                 Hologram.Apply(piece, palette.Hologram);
@@ -242,89 +162,261 @@ namespace TowerStrategy
             construction.Jobs.Add(job);
         }
 
-        string Demolish(int r, int c)
+        // A new tower centred on the cell, or one more storey if a tower already stands there.
+        public bool CanBuildTower(int cx, int cz, out string reason, out int cost)
         {
-            int refund;
-            string what;
-            if (Model.Module[r, c] != ModuleType.None)
+            var s = Fortress.At(cx, cz);
+            cost = Fortress.TowerCost(s == null ? 1 : s.Levels + 1);
+            if (s == null)
+                return Fortress.CanPlace(cx - 1, cz - 1, Fortress.TowerSize, Fortress.TowerSize, out reason);
+            reason = null;
+            if (s.Kind != StructureKind.Tower)
+                reason = "Место занято";
+            else if (!s.Built || construction.IsBusy(s))
+                reason = "Здесь уже идёт стройка";
+            else if (s.Levels >= Fortress.MaxTowerLevels)
+                reason = $"Башня не может быть выше {Fortress.MaxTowerLevels} эт.: поднимите донжон";
+            return reason == null;
+        }
+
+        public bool TryBuildTower(int cx, int cz, out string message)
+        {
+            if (!CanBuildTower(cx, cz, out message, out int cost) || !Pay(cost, out message))
+                return false;
+            var s = Fortress.At(cx, cz);
+            var job = new BuildJob();
+            if (s == null)
             {
-                refund = CitadelModel.ModuleCost(Model.Module[r, c]) / 2;
-                what = CitadelModel.ModuleName(Model.Module[r, c]);
-                view.RemoveModule(r, c);
-                turrets.Remove(r, c);
-                Model.Module[r, c] = ModuleType.None;
+                s = Fortress.Add(StructureKind.Tower, cx - 1, cz - 1, Fortress.TowerSize, Fortress.TowerSize, 1);
+                job.Kind = JobKind.Tower;
+                job.Pieces.Add(view.AddLevel(s));
+                job.Pieces.Add(view.Roof(s));
+                view.RefreshWallsAround(s);
             }
             else
             {
-                refund = CitadelModel.BlockCost(Model.Height[r, c]) / 2;
-                what = "Блок";
-                view.RemoveTopBlock(r, c);
-                Model.Height[r, c]--;
+                job.Kind = JobKind.TowerLevel;
+                job.StartTop = s.Top;
+                job.Pieces.Add(view.AddLevel(s));
             }
-            Metal += refund;
-            fx.Burst(CitadelModel.CellCenter(r, c) + Vector3.up * (view.ColumnTop(r, c) + 1f), new Color(0.6f, 0.55f, 0.5f, 0.7f), 1.5f, 4f, 0.5f, false);
-            return $"{what} снесён, возвращено {refund} металла";
+            job.Targets.Add(s);
+            Enqueue(job);
+            message = $"{job.Title}: строится";
+            return true;
         }
 
-        bool NearBuiltOrPending(int r, int c)
+        public bool CanBuildGun(Structure s, ModuleType type, out string reason)
         {
-            if (Model.NearBuilt(r, c))
-                return true;
-            foreach (var j in construction.Jobs)
-                if (j.Kind == JobKind.Block && Mathf.Abs(j.Row - r) <= 1 && Mathf.Abs(j.Col - c) <= 1)
-                    return true;
-            return false;
+            reason = null;
+            if (s == null || s.Kind != StructureKind.Tower)
+                reason = "Орудие ставится на башню";
+            else if (!s.Built || construction.IsBusy(s))
+                reason = "Здесь ещё идёт стройка";
+            else if (s.Gun != ModuleType.None)
+                reason = "На этой башне уже есть орудие";
+            return reason == null;
+        }
+
+        public bool TryBuildGun(Structure s, ModuleType type, out string message)
+        {
+            if (!CanBuildGun(s, type, out message) || !Pay(Fortress.GunCost(type), out message))
+                return false;
+            s.Gun = type;
+            var job = new BuildJob { Kind = JobKind.Gun, Gun = type };
+            job.Targets.Add(s);
+            job.Pieces.Add(view.AddGun(s, type).Root);
+            Enqueue(job);
+            message = $"{job.Title}: строится";
+            return true;
+        }
+
+        // A straight wall from a to b (snapped to 45 degrees). Metres that are already occupied are skipped,
+        // so a wall can be drawn right up to and across towers.
+        public bool CanBuildWall(Vector2Int a, Vector2Int b, out string reason, out List<Vector2Int> cells)
+        {
+            cells = Fortress.WallLine(a, b);
+            cells.RemoveAll(c => Fortress.At(c.x, c.y) != null);
+            reason = null;
+            if (cells.Count == 0)
+                reason = "Место занято";
+            foreach (var c in cells)
+                if (reason == null)
+                    Fortress.CanPlace(c.x, c.y, 1, 1, out reason);
+            return reason == null;
+        }
+
+        public bool TryBuildWall(Vector2Int a, Vector2Int b, out string message)
+        {
+            if (!CanBuildWall(a, b, out message, out var cells) || !Pay(cells.Count * Fortress.WallCost, out message))
+                return false;
+            var job = new BuildJob { Kind = JobKind.Wall };
+            foreach (var c in cells)
+            {
+                var s = Fortress.Add(StructureKind.Wall, c.x, c.y, 1, 1, 1);
+                job.Targets.Add(s);
+                job.Pieces.Add(view.AddWall(s));
+            }
+            Enqueue(job);
+            foreach (var s in job.Targets)
+                view.RefreshWallsAround(s);
+            message = $"{job.Title}: строится";
+            return true;
+        }
+
+        public bool CanRaiseKeep(out string reason)
+        {
+            reason = null;
+            if (GameOver)
+                reason = "Крепость пала";
+            else if (construction.IsBusy(Fortress.Keep))
+                reason = "Донжон уже строится";
+            else if (Fortress.Keep.Levels >= Fortress.MaxKeepLevel)
+                reason = "Донжон уже максимальной высоты";
+            else if (Metal < Fortress.KeepCost(Fortress.Keep.Levels + 1))
+                reason = $"Не хватает металла: нужно {Fortress.KeepCost(Fortress.Keep.Levels + 1)}";
+            return reason == null;
+        }
+
+        public bool TryRaiseKeep(out string message)
+        {
+            if (!CanRaiseKeep(out message))
+                return false;
+            var keep = Fortress.Keep;
+            Metal -= Fortress.KeepCost(keep.Levels + 1);
+            var job = new BuildJob { Kind = JobKind.Keep, StartTop = keep.Top };
+            job.Targets.Add(keep);
+            job.Pieces.Add(view.AddLevel(keep));
+            Enqueue(job);
+            message = $"Донжон: строится уровень {keep.Levels + 1}";
+            return true;
+        }
+
+        // Takes off the gun, then the top storey, then the tower itself; walls go a metre at a time.
+        // Half the price comes back.
+        public bool TryDemolish(Structure s, out string message)
+        {
+            message = null;
+            if (s == null)
+                message = "Здесь нечего сносить";
+            else if (s.Kind == StructureKind.Keep)
+                message = "Донжон снести нельзя";
+            else if (construction.IsBusy(s))
+                message = "Сначала дождитесь конца стройки";
+            if (message != null)
+                return false;
+
+            int refund;
+            string what;
+            Vector3 at = s.Center + Vector3.up * (view.Top(s) + 1f);
+            if (s.Kind == StructureKind.Tower && s.Gun != ModuleType.None)
+            {
+                refund = Fortress.GunCost(s.Gun) / 2;
+                what = Fortress.GunName(s.Gun);
+                turrets.Remove(s);
+                view.RemoveGun(s);
+                s.Gun = ModuleType.None;
+                s.GunBuilt = false;
+                Fortress.Touch();
+            }
+            else if (s.Kind == StructureKind.Tower && s.Levels > 1)
+            {
+                refund = Fortress.TowerCost(s.Levels) / 2;
+                what = "Этаж башни";
+                view.RemoveTopLevel(s);
+                Fortress.SetLevels(s, s.Levels - 1);
+            }
+            else
+            {
+                refund = s.Kind switch
+                {
+                    StructureKind.Tower => Fortress.TowerCost(1),
+                    StructureKind.Wall => Fortress.WallCost,
+                    _ => Fortress.ModuleCost(s.Kind),
+                } / 2;
+                what = Fortress.KindName(s.Kind);
+                RemoveStructure(s);
+            }
+            Metal += refund;
+            fx.Burst(at, RubbleColor, 1.5f, 4f, 0.5f, false);
+            message = $"{what}: снесено, возвращено {refund} металла";
+            return true;
+        }
+
+        void RemoveStructure(Structure s)
+        {
+            turrets.Remove(s);
+            construction.Forget(s, _ => { });
+            view.Remove(s);
+            Fortress.Remove(s);
+            view.RefreshWallsAround(s);
         }
 
         void OnJobProgress(BuildJob job)
         {
-            float top = job.StartTop + job.Progress * CitadelModel.LevelHeight;
-            if (job.Kind == JobKind.Block)
-                view.SetColumnTop(job.Row, job.Col, top);
-            else if (job.Kind == JobKind.Core)
-                view.SetCoreTop(top);
+            float top = job.StartTop + job.Progress * Fortress.LevelHeight;
+            if (job.Kind == JobKind.TowerLevel || job.Kind == JobKind.Keep)
+                view.SetTop(job.Target, top);
             foreach (var piece in job.Pieces)
-                Hologram.SetProgress(piece, job.Progress, Hologram.BuildColor);
+                if (piece != null)
+                    Hologram.SetProgress(piece, job.Progress, Hologram.BuildColor);
         }
 
         void OnJobComplete(BuildJob job)
         {
             foreach (var piece in job.Pieces)
-                Hologram.Restore(piece);
+                if (piece != null)
+                    Hologram.Restore(piece);
+            var s = job.Target;
             switch (job.Kind)
             {
-                case JobKind.Block:
-                    Model.Height[job.Row, job.Col]++;
-                    view.SetColumnTop(job.Row, job.Col, Model.Height[job.Row, job.Col] * CitadelModel.LevelHeight);
+                case JobKind.TowerLevel:
+                case JobKind.Keep:
+                    Fortress.SetLevels(s, s.Levels + 1);
+                    view.SetTop(s, s.Top);
                     break;
-                case JobKind.Module:
-                    Model.Module[job.Row, job.Col] = job.Module;
-                    turrets.Add(job.Row, job.Col, view.Module(job.Row, job.Col));
+                case JobKind.Gun:
+                    s.GunBuilt = true;
+                    Fortress.Touch();
+                    turrets.Add(s, view.Gun(s));
                     break;
-                case JobKind.Core:
-                    Model.CoreLevel++;
-                    view.SetCoreTop(Model.CoreLevel * CitadelModel.LevelHeight);
+                default:
+                    foreach (var t in job.Targets)
+                        Fortress.Finish(t);
                     break;
             }
-            Vector3 at = CitadelModel.CellCenter(job.Row, job.Col) + Vector3.up * (Model.ColumnTop(job.Row, job.Col) + 1f);
-            fx.Burst(at, BuildFlash, 1.5f, 5f, 0.45f, true);
+            fx.Burst(s.Center + Vector3.up * (view.Top(s) + 1f), BuildFlash, 1.5f, 5f, 0.45f, true);
         }
 
         // ---------- combat ----------
 
-        void DamageCore(float amount)
+        // Bugs gnaw at structures; a structure at zero health is gone, and losing the keep loses the game.
+        public void Damage(Structure s, float amount)
         {
-            if (GameOver)
+            if (s == null || s.Destroyed || GameOver)
                 return;
-            CoreHealth -= amount;
-            if (CoreHealth > 0f)
+            s.Health -= amount;
+            navDamaged = true;
+            if (s.Health > 0f)
                 return;
-            CoreHealth = 0f;
-            GameOver = true;
-            fx.Burst(Vector3.up * Model.CoreLevel * CitadelModel.LevelHeight, new Color(3f, 1.2f, 0.4f, 1f), 3f, 18f, 1.2f, true);
+            s.Health = 0f;
+            Vector3 at = s.Center + Vector3.up * (view.Top(s) * 0.5f + 0.5f);
+            float size = Mathf.Max(s.SizeX, s.SizeZ);
+            fx.Burst(at, new Color(3f, 1.4f, 0.5f, 1f), size * 0.6f, size * 2.2f, 0.4f, true);
+            fx.Burst(at, RubbleColor, size, size * 3f, 0.9f, false);
+            if (s.Kind == StructureKind.Keep)
+            {
+                GameOver = true;
+                fx.Burst(Vector3.up * s.Top, new Color(3f, 1.2f, 0.4f, 1f), 3f, 18f, 1.2f, true);
+                return;
+            }
+            RemoveStructure(s);
         }
 
-        void HealCore(float amount) => CoreHealth = Mathf.Min(coreMaxHealth, CoreHealth + amount);
+        public void Repair(Structure s, float amount)
+        {
+            if (s != null && !s.Destroyed)
+                s.Health = Mathf.Min(s.MaxHealth, s.Health + amount);
+        }
 
         void OnKilled(EnemyAgent e)
         {
@@ -355,8 +447,7 @@ namespace TowerStrategy
         public void SpawnHeavy(int count, float distance = SpawnRadius, float? angle = null) =>
             SpawnGroup(heavyKind, count, angle ?? Random.value * 360f, distance);
         public void AddMetal(int amount) => Metal += amount;
-
-        public void RepairCore() => CoreHealth = coreMaxHealth;
+        public void RepairKeep() => Fortress.Keep.Health = Fortress.Keep.MaxHealth;
 
         public void KillAllEnemies()
         {

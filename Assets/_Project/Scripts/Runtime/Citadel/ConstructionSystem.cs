@@ -4,50 +4,75 @@ using UnityEngine;
 
 namespace TowerStrategy.Citadel
 {
-    public enum JobKind { Block, Module, Core }
+    public enum JobKind { Tower, TowerLevel, Gun, Keep, Wall, Module }
 
     public sealed class BuildJob
     {
         public JobKind Kind;
-        public int Row, Col;
-        public ModuleType Module;
+        public readonly List<Structure> Targets = new();   // one structure, or every metre of a dragged wall
+        public ModuleType Gun;
         public float Duration, Elapsed;
         public float StartTop;
         public readonly List<GameObject> Pieces = new();
         public float Progress => Mathf.Clamp01(Elapsed / Duration);
+        public Structure Target => Targets[0];
 
         public string Title => Kind switch
         {
-            JobKind.Block => "Блок",
-            JobKind.Core => "Ядро",
-            _ => CitadelModel.ModuleName(Module),
+            JobKind.Tower => "Башня",
+            JobKind.TowerLevel => "Этаж башни",
+            JobKind.Keep => "Донжон",
+            JobKind.Wall => $"Стена, {Targets.Count} м",
+            JobKind.Gun => Fortress.GunName(Gun),
+            _ => Fortress.KindName(Target.Kind),
         };
     }
 
-    // Build queue: jobs run in order, at most `Parallel` at a time (the citadel's build drones).
+    // Build queue: jobs run in order, at most `Parallel` at a time (the fortress's build drones).
     public sealed class ConstructionSystem
     {
-        public const int Parallel = 2;
-        public static float Duration(JobKind kind) => kind switch { JobKind.Block => 4f, JobKind.Module => 6f, _ => 10f };
+        public const int BaseParallel = 2;
+        public int Parallel = BaseParallel;
+        public float Speed = 1f;
 
         public readonly List<BuildJob> Jobs = new();
 
-        public bool IsBusy(int r, int c)
+        public static float Duration(BuildJob job) => job.Kind switch
+        {
+            JobKind.Tower or JobKind.TowerLevel => 4f,
+            JobKind.Gun => 6f,
+            JobKind.Keep => 10f,
+            JobKind.Wall => Mathf.Max(1.5f, 0.4f * job.Targets.Count),
+            _ => 8f,
+        };
+
+        public bool IsBusy(Structure s)
         {
             foreach (var j in Jobs)
-                if (j.Row == r && j.Col == c)
+                if (j.Targets.Contains(s))
                     return true;
             return false;
         }
 
-        public bool IsActive(BuildJob job) => Jobs.IndexOf(job) < Parallel;
+        // Drops a destroyed or demolished structure from the queue; a job left with nothing to build is removed.
+        public void Forget(Structure s, Action<BuildJob> onCancel)
+        {
+            for (int i = Jobs.Count - 1; i >= 0; i--)
+            {
+                var job = Jobs[i];
+                if (!job.Targets.Remove(s) || job.Targets.Count > 0)
+                    continue;
+                Jobs.RemoveAt(i);
+                onCancel(job);
+            }
+        }
 
         public void Tick(float dt, Action<BuildJob> onProgress, Action<BuildJob> onComplete)
         {
             for (int i = 0; i < Math.Min(Parallel, Jobs.Count); i++)
             {
                 var job = Jobs[i];
-                job.Elapsed += dt;
+                job.Elapsed += dt * Speed;
                 onProgress(job);
                 if (job.Elapsed >= job.Duration)
                 {

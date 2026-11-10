@@ -11,11 +11,12 @@ using Object = UnityEngine.Object;
 namespace TowerStrategy.EditorTools
 {
     // Smoke test of the playable build without entering Play mode: rebuilds the arena, drives CitadelGame.Tick,
-    // builds a citadel through the same API the player uses, fights a few waves and renders screenshots.
+    // builds a fortress through the same API the player uses, fights, checks the rules and renders screenshots.
     // Batch mode: -executeMethod TowerStrategy.EditorTools.CitadelTestRunner.RunFromCommandLine -citadelShots <dir>
     public static class CitadelTestRunner
     {
         const float Dt = 1f / 30f;
+        static readonly ModuleType[] Guns = { ModuleType.Minigun, ModuleType.Autocannon, ModuleType.HeavyCannon };
 
         public static void RunFromCommandLine()
         {
@@ -33,8 +34,6 @@ namespace TowerStrategy.EditorTools
             }
         }
 
-        static readonly ModuleType[] Guns = { ModuleType.Minigun, ModuleType.Autocannon, ModuleType.HeavyCannon };
-
         static void Run(string shots)
         {
             ArenaBuilder.Build();
@@ -44,103 +43,194 @@ namespace TowerStrategy.EditorTools
             game.Init();
             game.AutoWaves = false;
             game.AddMetal(20000);
+            var f = game.Fortress;
             var sounds = (WeaponSounds)typeof(CitadelGame).GetField("sounds", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
             Expect(sounds.Autocannon.Length == 5 && sounds.HeavyCannon.Length == 5 && sounds.MinigunLoop != null && sounds.MinigunStop != null,
-                "weapon sounds assigned", $"autocannon {sounds.Autocannon.Length}, heavy {sounds.HeavyCannon.Length}, loop {sounds.MinigunLoop?.length:0.00} s");
-            CheckCover(game);
+                "weapon sounds assigned", $"autocannon {sounds.Autocannon.Length}, heavy {sounds.HeavyCannon.Length}");
 
-            Expect(!game.TryBuild(BuildTool.Block, 0, 0, out var msg), "outer ring must be locked at core 2", msg);
-            Expect(!game.TryBuild(BuildTool.HeavyCannon, 1, 2, out msg), "module needs a block first", msg);
-            Expect(game.TryRaiseCore(out msg), "raise core to 3", msg);
-            Build(game, BuildTool.Block, 1, 2);
-            Build(game, BuildTool.Block, 3, 2);
-            Build(game, BuildTool.Block, 2, 3);
-            Build(game, BuildTool.Block, 1, 1);
+            // Building rules.
+            var west = At(f, -6.5f, 0.5f);
+            Expect(west != null && west.Kind == StructureKind.Tower && west.GunBuilt, "starting tower with a minigun", "");
+            Expect(!game.TryBuildTower(C(30f), C(0f), out var msg), "no building outside the territory", msg);
+            Expect(!game.TryBuildTower(C(0.5f), C(0.5f), out msg), "the keep's ground is taken", msg);
+            Expect(!game.TryBuildTower(C(-6.5f), C(0.5f), out msg), "towers limited by keep level", msg);
+            Expect(game.TryRaiseKeep(out msg), "raise the keep to 3", msg);
+            Tower(game, 7.5f, 0.5f);
+            Tower(game, 0.5f, 8.5f);
+            Tower(game, 0.5f, -8.5f);
             Simulate(game, 15f);
-            Build(game, BuildTool.Autocannon, 1, 2);
-            Build(game, BuildTool.HeavyCannon, 3, 2);
-            Build(game, BuildTool.Repair, 2, 3);
-            Build(game, BuildTool.Minigun, 1, 1);
-            Build(game, BuildTool.Block, 2, 1);
-            Build(game, BuildTool.Block, 0, 2);
-            Simulate(game, 18f);
-            Build(game, BuildTool.Minigun, 0, 2);
-            Build(game, BuildTool.Block, 3, 3);
-            Simulate(game, 8f);
-            Expect(game.Model.Height[2, 1] == 2, "machine gun column raised to 2", game.Model.Height[2, 1].ToString());
-            Expect(game.Model.CoreLevel == 3, "core level 3", game.Model.CoreLevel.ToString());
+            Expect(f.Keep.Levels == 3 && Mathf.Approximately(f.TerritoryRadius, 20f), "keep level 3 widens the territory", $"{f.TerritoryRadius} m");
+            Gun(game, At(f, 7.5f, 0.5f), ModuleType.Autocannon);
+            Gun(game, At(f, 0.5f, 8.5f), ModuleType.HeavyCannon);
+            Gun(game, At(f, 0.5f, -8.5f), ModuleType.Minigun);
+            Expect(game.TryBuildTower(C(-6.5f), C(0.5f), out msg), "second storey under the starting gun", msg);
+            Simulate(game, 14f);
+            Expect(west.Levels == 2 && At(f, 7.5f, 0.5f).GunBuilt && game.Jobs.Count == 0, "towers and guns finished", $"west tower {west.Levels} storeys");
             Log(game, "built");
+            Shot(shots, "01_fortress", 35f, 30f, 48f);
+
+            CheckCover(game, west);
             CrowdBenchmark(game, false);
             CrowdBenchmark(game, true);
-            Shot(shots, "01_citadel", 35f, 30f, 42f);
-
-            Build(game, BuildTool.Block, 1, 3);
-            Build(game, BuildTool.HeavyCannon, 3, 3);
-            game.TryRaiseCore(out _);
-            Simulate(game, 2.2f);
-            Shot(shots, "02_hologram", 60f, 24f, 30f);
-            Simulate(game, 10f);
 
             game.SpawnSmall(30);
             game.SpawnHeavy(2);
-            Simulate(game, 14f);
-            Log(game, "battle 14s");
-            Shot(shots, "03_battle", 20f, 26f, 55f);
-            Simulate(game, 40f);
-            Log(game, "battle 54s");
-
-            // A close wave to catch the weapons firing.
-            game.SpawnSmall(40, 36f);
-            game.SpawnHeavy(2, 30f);
-            Simulate(game, 1.5f);
-            Shot(shots, "04_firing", 25f, 20f, 40f);
-            Simulate(game, 0.7f);
-            Shot(shots, "05_firing", 25f, 20f, 40f);
-            Simulate(game, 4f);
-            Shot(shots, "06_firing_close", 200f, 18f, 30f);
-            Simulate(game, 40f);
-            Log(game, "close wave 46s");
+            Simulate(game, 16f);
+            Shot(shots, "02_battle", 20f, 26f, 60f);
+            Simulate(game, 50f);
+            Log(game, "battle 66s");
             Survivors(game);
-            Shot(shots, "07_after", 35f, 30f, 60f);
 
-            // Frames for a short clip: a wave walks in from the north-east, the camera looks over the citadel at it.
-            game.SpawnSmall(30, 30f, 60f);
-            game.SpawnHeavy(1, 28f, 70f);
-            Simulate(game, 0.6f);
-            for (int f = 0; f < 72; f++)
-            {
-                Shot(shots == null ? null : Path.Combine(shots, "clip"), $"f{f:000}", 110f, 14f, 20f, new Vector3(6f, 4f, 6f), 960, 540);
-                Simulate(game, 1f / 15f);
-            }
-            Simulate(game, 30f);
-            Log(game, "clip wave");
-            Survivors(game);
+            WallTest(game, shots);
+            DefeatTest(game, shots);
             ReportAim(game);
         }
 
-        // The starting minigun stands west of the core, which is taller than it: bugs right behind the core are
-        // out of its sight, bugs in the open are not.
-        static void CheckCover(CitadelGame game)
+        static int C(float world) => Fortress.ToCell(world);
+        static Structure At(Fortress f, float x, float z) => f.At(new Vector3(x, 0f, z));
+
+        static void Tower(CitadelGame game, float x, float z) =>
+            Expect(game.TryBuildTower(C(x), C(z), out var msg), $"tower at {x},{z}", msg);
+
+        static void Gun(CitadelGame game, Structure tower, ModuleType type) =>
+            Expect(game.TryBuildGun(tower, type, out var msg), $"{type} on tower {tower?.Id}", msg);
+
+        // The keep is taller than the west tower: bugs right behind the keep are out of its gun's sight.
+        static void CheckCover(CitadelGame game, Structure tower)
         {
             var cover = game.Turrets.Cover;
-            cover.Rebuild(game.Model);
-            int own = CitadelCover.Cell(2, 1);
-            Vector3 pivot = CitadelModel.CellCenter(2, 1)
-                            + Vector3.up * (CitadelModel.LevelHeight + CitadelParts.PlatformHeight + CitadelParts.PivotHeight(ModuleType.Minigun));
-            Expect(cover.Blocked(pivot, new Vector3(14f, 0.7f, 0f), own), "core hides a bug behind it", "");
-            Expect(!cover.Blocked(pivot, new Vector3(-20f, 0.7f, 0f), own), "open ground in front is visible", "");
-            Expect(cover.Blocked(pivot, new Vector3(-5f, 0.7f, 0f), own), "own roof hides the foot of the column", "");
+            cover.Rebuild(game.Fortress);
+            Vector3 pivot = tower.Center + Vector3.up * (tower.Top + CitadelParts.PlatformHeight + CitadelParts.PivotHeight(ModuleType.Minigun));
+            Expect(cover.Blocked(pivot, new Vector3(5f, 0.7f, 0.5f), tower.Id), "keep hides a bug behind it", "");
+            Expect(!cover.Blocked(pivot, new Vector3(-22f, 0.7f, 0.5f), tower.Id), "open ground in front is visible", "");
+            Expect(cover.Blocked(pivot, new Vector3(-8.6f, 0.7f, 0.5f), tower.Id), "own roof hides the foot of the tower", "");
+        }
 
-            int Shots() => game.Turrets.Stats.TryGetValue(ModuleType.Minigun, out var s) ? s.Shots : 0;
-            game.SpawnSmall(4, 14f, 90f);
-            Simulate(game, 2f);
-            Expect(Shots() == 0, "minigun holds fire at bugs behind the core", $"shots {Shots()}, bugs {game.EnemyCount}");
-            game.KillAllEnemies();
-            game.SpawnSmall(4, 14f, 270f);
-            Simulate(game, 3f);
-            Expect(Shots() > 0, "minigun fires at bugs in the open", $"shots {Shots()}");
+        // The same crowd (40 small bugs and one heavy, same seed) against the same fortress, with fire shared out
+        // between the guns and without it. Cover is switched off here so only the choice of targets differs.
+        static void CrowdBenchmark(CitadelGame game, bool smart)
+        {
+            var turrets = game.Turrets;
             game.KillAllEnemies();
             Simulate(game, 0.5f);
+            turrets.SmartTargeting = smart;
+            turrets.WallsBlockShots = false;
+            game.RepairKeep();
+            int shotsBefore = TotalShots(game);
+            UnityEngine.Random.InitState(4242);
+            game.SpawnSmall(40, 14f, 200f);
+            game.SpawnHeavy(1, 16f, 206f);
+            float keep = game.Fortress.Keep.Health, time = 0f, smallDone = -1f, heavyDone = -1f, halfDone = -1f;
+            while (time < 90f && (smallDone < 0f || heavyDone < 0f))
+            {
+                game.Tick(Dt);
+                time += Dt;
+                int small = 0, heavy = 0;
+                foreach (var e in game.Enemies)
+                    if (!e.Dead)
+                    {
+                        if (e.Kind.Armor > 0f) heavy++;
+                        else small++;
+                    }
+                if (small <= 20 && halfDone < 0f) halfDone = time;
+                if (small == 0 && smallDone < 0f) smallDone = time;
+                if (heavy == 0 && heavyDone < 0f) heavyDone = time;
+            }
+            Debug.Log($"[CitadelTest] crowd benchmark, sharing fire {(smart ? "ON " : "OFF")}: half of the small dead in {Done(halfDone)}, all 40 in {Done(smallDone)}, " +
+                      $"heavy dead in {Done(heavyDone)}, keep lost {keep - game.Fortress.Keep.Health:0}, shots {TotalShots(game) - shotsBefore}");
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            turrets.SmartTargeting = true;
+            turrets.WallsBlockShots = true;
+            game.RepairKeep();
+        }
+
+        // A closed ring of walls with one badly damaged metre on the east side, guns silent.
+        // Bugs from the east must break through exactly there; bugs from the north must then walk round to the
+        // breach instead of gnawing a second hole.
+        static void WallTest(CitadelGame game, string shots)
+        {
+            var f = game.Fortress;
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            int a = C(-12.5f), b = C(12.5f);
+            Wall(game, a, a, b, a);
+            Wall(game, b, a, b, b);
+            Wall(game, b, b, a, b);
+            Wall(game, a, b, a, a);
+            Simulate(game, 30f);
+            int walls = Count(f, StructureKind.Wall);
+            Expect(game.Jobs.Count == 0 && walls == 100, "ring of walls built", $"{walls} m");
+            Expect(float.IsFinite(game.Nav.Dist[C(40f), C(0.5f)]), "an enclosed keep is still reachable: through a wall", "");
+            Shot(shots, "03_walls", 35f, 38f, 62f);
+
+            var weak = f.At(b, C(3.5f));
+            game.Damage(weak, weak.Health - 20f);
+            game.GunsEnabled = false;
+            game.SpawnSmall(12, 34f, 90f);
+            float time = 0f;
+            while (time < 60f && Count(f, StructureKind.Wall) == walls)
+            {
+                game.Tick(Dt);
+                time += Dt;
+            }
+            Expect(weak.Destroyed && Count(f, StructureKind.Wall) == walls - 1, "bugs break the wall at its weakest metre", $"after {time:0.0} s, walls left {Count(f, StructureKind.Wall)}");
+            Shot(shots, "04_breach", 110f, 34f, 46f);
+
+            game.SpawnSmall(8, 34f, 0f);
+            float keepBefore = f.Keep.Health;
+            Simulate(game, 30f);
+            int northGaps = 0;
+            for (int x = a; x <= b; x++)
+                if (f.At(x, b) == null)
+                    northGaps++;
+            int lost = walls - Count(f, StructureKind.Wall);
+            Expect(northGaps == 0 && lost <= 5, "bugs from the north walk round to the breach instead of making a second hole",
+                $"north wall intact, breach widened to {lost} m");
+            Expect(f.Keep.Health < keepBefore, "bugs that got in gnaw at the keep", $"keep {f.Keep.Health:0}/{f.Keep.MaxHealth:0}");
+            game.GunsEnabled = true;
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+        }
+
+        // A tower standing across the only way in is gnawed down, and losing the keep ends the game.
+        static void DefeatTest(CitadelGame game, string shots)
+        {
+            var f = game.Fortress;
+            game.GunsEnabled = false;
+            game.SpawnHeavy(4, 30f, 90f);
+            game.SpawnSmall(40, 30f, 90f);
+            float time = 0f;
+            while (time < 240f && !game.GameOver)
+            {
+                game.Tick(Dt);
+                time += Dt;
+            }
+            Expect(game.GameOver && f.Keep.Health <= 0f, "the keep falls when undefended: game over", $"after {time:0} s");
+            Shot(shots, "05_defeat", 35f, 30f, 60f);
+            game.GunsEnabled = true;
+        }
+
+        static void Wall(CitadelGame game, int ax, int az, int bx, int bz) =>
+            Expect(game.TryBuildWall(new Vector2Int(ax, az), new Vector2Int(bx, bz), out var msg), $"wall {ax},{az} -> {bx},{bz}", msg);
+
+        static int Count(Fortress f, StructureKind kind)
+        {
+            int n = 0;
+            foreach (var s in f.Structures)
+                if (s.Kind == kind)
+                    n++;
+            return n;
+        }
+
+        static string Done(float t) => t < 0f ? "not within 90 s" : $"{t:0.0} s";
+
+        static int TotalShots(CitadelGame game)
+        {
+            int n = 0;
+            foreach (var s in game.Turrets.Stats.Values)
+                n += s.Shots;
+            return n;
         }
 
         // Points every gun at random targets through the same angles the turret logic uses and checks that the
@@ -187,10 +277,10 @@ namespace TowerStrategy.EditorTools
                     $"shots {s.Shots}, elevation {s.MinElevation:0.0}..{s.MaxElevation:0.0}°, launch error {s.MaxLaunchError:0.0000}°, muzzle off axis {s.MaxAxisOffset * 1000f:0.000} mm");
             }
             var p = game.Turrets.Projectiles;
-            Debug.Log($"[CitadelTest] projectiles: launched {p.Launched}, direct hits {p.Hits} ({100f * p.Hits / Mathf.Max(1, p.Launched):0}%), hit the citadel {p.WallHits}, still flying {p.Flying}");
+            Debug.Log($"[CitadelTest] projectiles: launched {p.Launched}, direct hits {p.Hits} ({100f * p.Hits / Mathf.Max(1, p.Launched):0}%), hit the fortress {p.WallHits}, still flying {p.Flying}");
         }
 
-        // Side view of the three guns on platforms at the lowest, level and highest barrel positions.
+        // Side view of the three guns on towers at the lowest, level and highest barrel positions.
         static void GunShowcase(string shots)
         {
             if (shots == null)
@@ -198,15 +288,15 @@ namespace TowerStrategy.EditorTools
             var game = Object.FindAnyObjectByType<CitadelGame>();
             var palette = (CitadelPalette)typeof(CitadelGame).GetField("palette", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
             var root = new GameObject("Showcase").transform;
-            root.position = Vector3.zero;   // the citadel is not built yet, the centre of the arena is empty
+            root.position = Vector3.zero;   // the fortress is not built yet, the centre of the arena is empty
             var rigs = new ModuleRig[Guns.Length];
             for (int i = 0; i < Guns.Length; i++)
             {
                 var at = root.position + new Vector3(0f, 0f, 7f - i * 7f);
-                CitadelParts.Block(root, palette).transform.position = at;
-                CitadelParts.Platform(root, palette).transform.position = at + Vector3.up * CitadelModel.LevelHeight;
+                CitadelParts.TowerBlock(root, palette).transform.position = at;
+                CitadelParts.TowerPlatform(root, palette).transform.position = at + Vector3.up * Fortress.LevelHeight;
                 rigs[i] = CitadelParts.Module(root, Guns[i], palette);
-                rigs[i].Root.transform.position = at + Vector3.up * (CitadelModel.LevelHeight + CitadelParts.PlatformHeight);
+                rigs[i].Root.transform.position = at + Vector3.up * (Fortress.LevelHeight + CitadelParts.PlatformHeight);
                 rigs[i].Yaw.localRotation = Quaternion.Euler(0f, 180f, 0f);
             }
             var cam = Camera.main;
@@ -224,18 +314,9 @@ namespace TowerStrategy.EditorTools
                 cam.transform.SetPositionAndRotation(root.position + new Vector3(-38f, 5.4f, -2.5f), Quaternion.Euler(3f, 90f, 0f));
                 Render(cam, Path.Combine(shots, $"00_guns_{name}.png"), 1600, 700);
             }
-            var eye = root.position + new Vector3(-16f, 9f, -20f);
-            cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(root.position + new Vector3(0f, 4f, 0f) - eye));
-            cam.fieldOfView = 40f;
-            foreach (var rig in rigs)
-                rig.Pitch.localRotation = Quaternion.Euler(-12f, 0f, 0f);
-            Render(cam, Path.Combine(shots, "00_guns_three_quarter.png"), 1600, 900);
             cam.fieldOfView = fov;
             Object.DestroyImmediate(root.gameObject);
         }
-
-        static void Build(CitadelGame game, BuildTool tool, int r, int c) =>
-            Expect(game.TryBuild(tool, r, c, out var msg), $"{tool} at {r},{c}", msg);
 
         static void Simulate(CitadelGame game, float seconds)
         {
@@ -250,64 +331,18 @@ namespace TowerStrategy.EditorTools
                 throw new InvalidOperationException("Citadel test failed: " + what);
         }
 
-        // The same crowd (40 small bugs and one heavy, same seed) against the same citadel, with fire shared out
-        // between the guns and without it. Walls are switched off here so only the choice of targets differs.
-        static void CrowdBenchmark(CitadelGame game, bool smart)
-        {
-            var turrets = game.Turrets;
-            game.KillAllEnemies();
-            Simulate(game, 0.5f);
-            turrets.SmartTargeting = smart;
-            turrets.WallsBlockShots = false;
-            game.RepairCore();
-            int shotsBefore = TotalShots(game);
-            UnityEngine.Random.InitState(4242);
-            game.SpawnSmall(40, 12f, 200f);   // 12-24 m out: already inside every gun's reach
-            game.SpawnHeavy(1, 14f, 206f);
-            float core = game.CoreHealth, time = 0f, smallDone = -1f, heavyDone = -1f, halfDone = -1f;
-            while (time < 90f && (smallDone < 0f || heavyDone < 0f))
-            {
-                game.Tick(Dt);
-                time += Dt;
-                int small = 0, heavy = 0;
-                foreach (var e in game.Enemies)
-                    if (!e.Dead)
-                    {
-                        if (e.Kind.Armor > 0f) heavy++;
-                        else small++;
-                    }
-                if (small <= 20 && halfDone < 0f) halfDone = time;
-                if (small == 0 && smallDone < 0f) smallDone = time;
-                if (heavy == 0 && heavyDone < 0f) heavyDone = time;
-            }
-            Debug.Log($"[CitadelTest] crowd benchmark, sharing fire {(smart ? "ON " : "OFF")}: half of the small dead in {Done(halfDone)}, all 40 in {Done(smallDone)}, heavy dead in {Done(heavyDone)}, " +
-                      $"core lost {core - game.CoreHealth:0}, shots {TotalShots(game) - shotsBefore}");
-            game.KillAllEnemies();
-            Simulate(game, 0.5f);
-            turrets.SmartTargeting = true;
-            turrets.WallsBlockShots = true;
-            game.RepairCore();
-        }
-
-        static string Done(float t) => t < 0f ? "not within 90 s" : $"{t:0.0} s";
-
-        static int TotalShots(CitadelGame game)
-        {
-            int n = 0;
-            foreach (var s in game.Turrets.Stats.Values)
-                n += s.Shots;
-            return n;
-        }
-
         static void Survivors(CitadelGame game)
         {
             foreach (var e in game.Enemies)
                 if (!e.Dead)
-                    Debug.Log($"[CitadelTest]   alive {e.Kind.Name} at ({e.Position.x:0.0}, {e.Position.z:0.0}), {e.CitadelDistance:0.0} m from walls, hp {e.Health:0}: {game.Turrets.Explain(e, game.Model)}");
+                    Debug.Log($"[CitadelTest]   alive {e.Kind.Name} at ({e.Position.x:0.0}, {e.Position.z:0.0}), path {e.CitadelDistance:0.0} m, hp {e.Health:0}: {game.Turrets.Explain(e)}");
         }
 
-        static void Log(CitadelGame game, string stage) =>
-            Debug.Log($"[CitadelTest] {stage}: metal {game.Metal}, core {game.CoreHealth:0}/{game.CoreMaxHealth:0}, kills {game.Kills}, alive {game.EnemyCount}, jobs {game.Jobs.Count}, gameOver {game.GameOver}");
+        static void Log(CitadelGame game, string stage)
+        {
+            var keep = game.Fortress.Keep;
+            Debug.Log($"[CitadelTest] {stage}: metal {game.Metal}, keep {keep.Health:0}/{keep.MaxHealth:0}, kills {game.Kills}, alive {game.EnemyCount}, jobs {game.Jobs.Count}, gameOver {game.GameOver}");
+        }
 
         static void Shot(string dir, string name, float yaw, float pitch, float distance, Vector3? pivot = null, int width = 1600, int height = 900)
         {

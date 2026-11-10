@@ -5,14 +5,14 @@ using UnityEngine.SceneManagement;
 
 namespace TowerStrategy
 {
-    // Temporary test HUD (IMGUI): resources, construction queue, build toolbar and test controls.
+    // Temporary test HUD (IMGUI): resources, construction queue, build toolbar, health bars and test controls.
     public sealed partial class CitadelGame
     {
         const float RefHeight = 1080f;
         static readonly (BuildTool tool, string key, string name)[] Toolbar =
         {
-            (BuildTool.Block, "1", "Блок"), (BuildTool.Minigun, "2", "Миниган"), (BuildTool.Autocannon, "3", "Автопушка"),
-            (BuildTool.HeavyCannon, "4", "Тяж. пушка"), (BuildTool.Repair, "5", "Ремонт"), (BuildTool.Demolish, "6", "Снести"),
+            (BuildTool.Tower, "1", "Башня"), (BuildTool.Minigun, "2", "Миниган"), (BuildTool.Autocannon, "3", "Автопушка"),
+            (BuildTool.HeavyCannon, "4", "Тяж. пушка"), (BuildTool.Wall, "5", "Стена"), (BuildTool.Demolish, "6", "Снести"),
         };
 
         float guiScale = 1f;
@@ -21,7 +21,7 @@ namespace TowerStrategy
 
         void OnGUI()
         {
-            if (Model == null)
+            if (Fortress == null)
                 return;
             guiScale = Screen.height / RefHeight;
             GUI.matrix = Matrix4x4.Scale(new Vector3(guiScale, guiScale, 1f));
@@ -29,7 +29,8 @@ namespace TowerStrategy
             EnsureStyles();
             guiRects.Clear();
 
-            DrawStatus(new Rect(16f, 16f, 380f, 300f));
+            DrawHealthBars();
+            DrawStatus(new Rect(16f, 16f, 400f, 330f));
             DrawTestPanel(new Rect(width - 296f, 16f, 280f, 456f));
             DrawToolbar(width);
             DrawHoverInfo();
@@ -46,28 +47,52 @@ namespace TowerStrategy
             return new Rect(rect.x + 14f, rect.y + 10f, rect.width - 28f, rect.height - 20f);
         }
 
+        static Color HealthColor(float k) =>
+            k > 0.6f ? new Color(0.37f, 0.83f, 0.65f) : k > 0.3f ? new Color(1f, 0.76f, 0.29f) : new Color(1f, 0.42f, 0.42f);
+
+        static void Bar(Rect bar, float k)
+        {
+            GUI.DrawTexture(bar, Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0f, new Color(0f, 0f, 0f, 0.55f), 0f, 0f);
+            var fill = new Rect(bar.x + 1f, bar.y + 1f, (bar.width - 2f) * Mathf.Clamp01(k), bar.height - 2f);
+            GUI.DrawTexture(fill, Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0f, HealthColor(k), 0f, 0f);
+        }
+
+        // A bar over every damaged structure.
+        void DrawHealthBars()
+        {
+            if (cam == null)
+                return;
+            foreach (var s in Fortress.Structures)
+            {
+                if (!s.Built || s.Health >= s.MaxHealth - 0.5f)
+                    continue;
+                Vector3 p = cam.WorldToScreenPoint(s.Center + Vector3.up * (view.Top(s) + (s.Kind == StructureKind.Wall ? 0.6f : 3.4f)));
+                if (p.z <= 0f)
+                    continue;
+                float w = s.Kind == StructureKind.Wall ? 26f : s.Kind == StructureKind.Keep ? 120f : 64f;
+                Bar(new Rect(p.x / guiScale - w * 0.5f, (Screen.height - p.y) / guiScale, w, s.Kind == StructureKind.Wall ? 5f : 8f), s.Health / s.MaxHealth);
+            }
+        }
+
         void DrawStatus(Rect rect)
         {
+            var keep = Fortress.Keep;
             GUILayout.BeginArea(Panel(rect));
             GUILayout.Label($"Металл  <b>{Metal}</b>", big);
-            GUILayout.Label($"Прочность ядра  {Mathf.CeilToInt(CoreHealth)} / {Mathf.CeilToInt(CoreMaxHealth)}", label);
-            Rect bar = GUILayoutUtility.GetRect(320f, 12f);
-            GUI.DrawTexture(bar, Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0f, new Color(1f, 1f, 1f, 0.15f), 0f, 0f);
-            float k = CoreHealth / CoreMaxHealth;
-            var fill = new Rect(bar.x, bar.y, bar.width * k, bar.height);
-            var color = k > 0.6f ? new Color(0.37f, 0.83f, 0.65f) : k > 0.3f ? new Color(1f, 0.76f, 0.29f) : new Color(1f, 0.42f, 0.42f);
-            GUI.DrawTexture(fill, Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0f, color, 0f, 0f);
+            GUILayout.Label($"Прочность донжона  {Mathf.CeilToInt(keep.Health)} / {Mathf.CeilToInt(keep.MaxHealth)}", label);
+            Bar(GUILayoutUtility.GetRect(320f, 12f), keep.Health / keep.MaxHealth);
             GUILayout.Space(6f);
-            GUILayout.Label($"Уровень ядра  {Model.CoreLevel} / {CitadelModel.MaxCoreLevel}", label);
+            GUILayout.Label($"Уровень донжона  {keep.Levels} / {Fortress.MaxKeepLevel}", label);
+            GUILayout.Label($"Территория  {Fortress.TerritoryRadius:0} м     Башни до  {Fortress.MaxTowerLevels} эт.", label);
             GUILayout.Label($"Жуков на поле  {EnemyCount}     Убито  {Kills}", label);
             GUILayout.Space(6f);
-            GUILayout.Label($"Стройка ({ConstructionSystem.Parallel} одновременно)", small);
+            GUILayout.Label($"Стройка ({construction.Parallel} одновременно)", small);
             if (Jobs.Count == 0)
                 GUILayout.Label("—", small);
             for (int i = 0; i < Jobs.Count && i < 5; i++)
             {
                 var j = Jobs[i];
-                string state = i < ConstructionSystem.Parallel ? $"{Mathf.RoundToInt(j.Progress * 100f)}%" : "в очереди";
+                string state = i < construction.Parallel ? $"{Mathf.RoundToInt(j.Progress * 100f)}%" : "в очереди";
                 GUILayout.Label($"  {j.Title} — {state}", small);
             }
             if (Jobs.Count > 5)
@@ -114,9 +139,10 @@ namespace TowerStrategy
             {
                 string cost = tool switch
                 {
-                    BuildTool.Block => $"от {CitadelModel.BlockCost(1)}",
+                    BuildTool.Tower => $"от {Fortress.TowerCost(1)}",
+                    BuildTool.Wall => $"{Fortress.WallCost} за метр",
                     BuildTool.Demolish => "возврат 50%",
-                    _ => CitadelModel.ModuleCost(CitadelModel.ToModule(tool)).ToString(),
+                    _ => Fortress.GunCost(Fortress.ToGun(tool)).ToString(),
                 };
                 GUI.backgroundColor = Tool == tool ? new Color(0.4f, 0.75f, 1f) : normal;
                 if (GUI.Button(new Rect(x, y, w, h), $"{key}  {name}\n<size=15>{cost}</size>", button))
@@ -124,48 +150,66 @@ namespace TowerStrategy
                 x += w + gap;
             }
             GUI.backgroundColor = normal;
-            string coreCost = Model.CoreLevel >= CitadelModel.MaxCoreLevel ? "макс." : CitadelModel.CoreCost(Model.CoreLevel + 1).ToString();
-            if (GUI.Button(new Rect(x, y, w, h), $"U  Ядро ↑\n<size=15>{coreCost}</size>", button))
-                RaiseCore();
-            GUI.Label(new Rect(area.x, area.yMax + 2f, area.width, 24f),
-                "ЛКМ — строить   ПКМ / Q E — вращать   колесо — зум   WASD — сдвиг   Esc — снять инструмент", center);
+            int level = Fortress.Keep.Levels;
+            string keepCost = level >= Fortress.MaxKeepLevel ? "макс." : Fortress.KeepCost(level + 1).ToString();
+            if (GUI.Button(new Rect(x, y, w, h), $"U  Донжон ↑\n<size=15>{keepCost}</size>", button))
+                RaiseKeep();
+            GUI.Label(new Rect(area.x - 200f, area.yMax + 2f, area.width + 400f, 24f),
+                "ЛКМ — строить (стену тянуть)   ПКМ / Q E — вращать   колесо — зум   WASD — сдвиг   Esc — снять инструмент", center);
         }
 
         void DrawHoverInfo()
         {
-            if (hoverRow < 0)
+            if (!hasHover)
                 return;
-            int r = hoverRow, c = hoverCol;
-            string text;
-            if (CitadelModel.IsCore(r, c))
-                text = $"Ядро, уровень {Model.CoreLevel}. Клик — поднять ядро";
-            else
+            string text = "";
+            var s = hoverStructure;
+            if (s != null)
             {
-                int h = Model.Height[r, c];
-                text = $"Колонна: высота {h} из {Mathf.Max(0, Model.Cap(r, c))}";
-                var module = Model.Module[r, c];
-                if (module != ModuleType.None)
+                text = $"{Fortress.KindName(s.Kind)}  {Mathf.CeilToInt(s.Health)} / {Mathf.CeilToInt(s.MaxHealth)}";
+                if (s.Kind == StructureKind.Tower)
                 {
-                    text += $"  •  {CitadelModel.ModuleName(module)}";
-                    float range = WeaponStats.Range(module, h);
-                    if (range > 0f)
-                        text += $", бьёт на {range:0} м, вплотную не достаёт ближе {WeaponStats.DeadZone(module, h):0} м";
+                    text += $"  •  {s.Levels} эт. из {Fortress.MaxTowerLevels}";
+                    if (s.Gun != ModuleType.None)
+                        text += $"  •  {Fortress.GunName(s.Gun)}, бьёт на {WeaponStats.Range(s.Gun, s.Levels):0} м, вплотную не достаёт ближе {WeaponStats.DeadZone(s.Gun, s.Levels):0} м";
                 }
-                if (Tool != BuildTool.None && Tool != BuildTool.Demolish)
-                {
-                    bool ok = CanBuild(Tool, r, c, out var reason);
-                    text += ok ? $"  •  построить за {Cost(Tool, r, c)}" : $"  •  {reason}";
-                }
+                else if (s.Kind == StructureKind.Keep)
+                    text += $"  •  уровень {s.Levels}";
             }
-            var rect = new Rect(16f, RefHeight - 190f, 1100f, 30f);
-            GUI.Label(rect, text, label);
+            string reason = null;
+            int cost = 0;
+            bool ok = true;
+            switch (Tool)
+            {
+                case BuildTool.Tower:
+                    ok = CanBuildTower(hoverCell.x, hoverCell.y, out reason, out cost);
+                    break;
+                case BuildTool.Minigun:
+                case BuildTool.Autocannon:
+                case BuildTool.HeavyCannon:
+                    ok = CanBuildGun(s, Fortress.ToGun(Tool), out reason);
+                    cost = Fortress.GunCost(Fortress.ToGun(Tool));
+                    break;
+                case BuildTool.Wall:
+                    ok = CanBuildWall(wallStart ?? hoverCell, hoverCell, out reason, out var cells);
+                    cost = cells.Count * Fortress.WallCost;
+                    if (ok)
+                        text = $"Стена {cells.Count} м";
+                    break;
+                default:
+                    cost = -1;
+                    break;
+            }
+            if (cost >= 0)
+                text += (text.Length > 0 ? "  •  " : "") + (ok ? $"построить за {cost}" : reason);
+            GUI.Label(new Rect(16f, RefHeight - 190f, 1300f, 30f), text, label);
         }
 
         void DrawGameOver(float width)
         {
             var rect = new Rect(width * 0.5f - 220f, RefHeight * 0.5f - 90f, 440f, 180f);
             GUILayout.BeginArea(Panel(rect));
-            GUILayout.Label("Цитадель пала", big);
+            GUILayout.Label("Донжон разрушен", big);
             GUILayout.Label($"Продержались {WaveNumber} волн, убито жуков: {Kills}", label);
             GUILayout.Space(10f);
             if (GUILayout.Button("Начать заново", button))
