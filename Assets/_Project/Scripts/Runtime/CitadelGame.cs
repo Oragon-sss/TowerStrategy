@@ -241,12 +241,21 @@ namespace TowerStrategy
             return true;
         }
 
-        // A straight wall from a to b (snapped to 45 degrees). Metres that are already occupied are skipped,
-        // so a wall can be drawn right up to and across towers.
-        public bool CanBuildWall(Vector2Int a, Vector2Int b, out string reason, out List<Vector2Int> cells)
+        // A straight wall from a to b at any angle.
+        public bool CanBuildWall(Vector2Int a, Vector2Int b, out string reason, out List<Vector2Int> cells) =>
+            CanBuildWallPath(Fortress.WallLine(a, b), out reason, out cells);
+
+        public bool TryBuildWall(Vector2Int a, Vector2Int b, out string message) => TryBuildWallPath(Fortress.WallLine(a, b), out message);
+
+        // A wall along any path of cells (a straight line or a freehand stroke). Metres that are already
+        // occupied are skipped, so a wall can be drawn right up to and across towers, and may cross itself.
+        public bool CanBuildWallPath(IReadOnlyList<Vector2Int> path, out string reason, out List<Vector2Int> cells)
         {
-            cells = Fortress.WallLine(a, b);
-            cells.RemoveAll(c => Fortress.At(c.x, c.y) != null);
+            cells = new List<Vector2Int>();
+            var seen = new HashSet<Vector2Int>();
+            foreach (var c in path)
+                if (seen.Add(c) && Fortress.At(c.x, c.y) == null)
+                    cells.Add(c);
             reason = null;
             if (cells.Count == 0)
                 reason = "Место занято";
@@ -256,9 +265,9 @@ namespace TowerStrategy
             return reason == null;
         }
 
-        public bool TryBuildWall(Vector2Int a, Vector2Int b, out string message)
+        public bool TryBuildWallPath(IReadOnlyList<Vector2Int> path, out string message)
         {
-            if (!CanBuildWall(a, b, out message, out var cells) || !Pay(cells.Count * Fortress.WallCost, out message))
+            if (!CanBuildWallPath(path, out message, out var cells) || !Pay(cells.Count * Fortress.WallCost, out message))
                 return false;
             var job = new BuildJob { Kind = JobKind.Wall };
             foreach (var c in cells)

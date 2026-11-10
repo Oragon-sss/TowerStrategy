@@ -158,7 +158,7 @@ namespace TowerStrategy
             if (GUI.Button(new Rect(x, y, w, h), $"U  Донжон ↑\n<size=15>{keepCost}</size>", button))
                 RaiseKeep();
             GUI.Label(new Rect(area.x - 200f, area.yMax + 2f, area.width + 400f, 24f),
-                "ЛКМ — строить (стену тянуть)   R — повернуть мастерскую   ПКМ / Q E — вращать   колесо — зум   WASD — сдвиг   Esc — снять инструмент", center);
+                "ЛКМ — строить   стена: зажать и вести, Shift — прямая   R — повернуть мастерскую   ПКМ / Q E — вращать   колесо — зум   WASD — сдвиг   Esc — снять инструмент", center);
         }
 
         void DrawHoverInfo()
@@ -201,7 +201,7 @@ namespace TowerStrategy
                         : "Отсек ремонтных дронов: 2 дрона чинят повреждённые постройки";
                     break;
                 case BuildTool.Wall:
-                    ok = CanBuildWall(wallStart ?? hoverCell, hoverCell, out reason, out var cells);
+                    ok = CanBuildWallPath(WallPreview(), out reason, out var cells);
                     cost = cells.Count * Fortress.WallCost;
                     if (ok)
                         text = $"Стена {cells.Count} м";

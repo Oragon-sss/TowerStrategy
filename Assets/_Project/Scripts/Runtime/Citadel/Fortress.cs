@@ -212,19 +212,18 @@ namespace TowerStrategy.Citadel
             Version++;
         }
 
-        // Cells of a straight wall from a to b; b is snapped to the nearest of the 8 directions.
+        // Cells of a straight wall from a to b at any angle: one cell per step along the longer axis, so
+        // neighbouring cells always touch by a side or a corner and the wall has no gaps.
         public static List<Vector2Int> WallLine(Vector2Int a, Vector2Int b)
         {
             int dx = b.x - a.x, dz = b.y - a.y;
-            int ax = Mathf.Abs(dx), az = Mathf.Abs(dz);
-            int sx = dx == 0 ? 0 : (dx > 0 ? 1 : -1), sz = dz == 0 ? 0 : (dz > 0 ? 1 : -1);
-            int n;
-            if (ax > 2 * az) { sz = 0; n = ax; }
-            else if (az > 2 * ax) { sx = 0; n = az; }
-            else n = Mathf.RoundToInt((ax + az) * 0.5f);
-            var cells = new List<Vector2Int>();
+            int n = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dz));
+            var cells = new List<Vector2Int>(n + 1);
             for (int i = 0; i <= n; i++)
-                cells.Add(new Vector2Int(a.x + sx * i, a.y + sz * i));
+            {
+                float t = n == 0 ? 0f : i / (float)n;
+                cells.Add(new Vector2Int(a.x + Mathf.RoundToInt(dx * t), a.y + Mathf.RoundToInt(dz * t)));
+            }
             return cells;
         }
     }

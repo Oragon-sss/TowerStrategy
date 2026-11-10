@@ -42,9 +42,22 @@ namespace TowerStrategy.Citadel
         {
             if (!go.TryGetComponent(out HologramState state) || !state.Active || state.Renderers.Length == 0)
                 return;
-            Bounds bounds = state.Renderers[0].bounds;
+            // Parts can be replaced while a piece is a hologram (wall spans are rebuilt when a neighbour appears),
+            // and in play mode a destroyed part lingers until the end of the frame: skip the dead ones.
+            Bounds bounds = default;
+            bool any = false;
             foreach (var r in state.Renderers)
-                bounds.Encapsulate(r.bounds);
+            {
+                if (r == null)
+                    continue;
+                if (any)
+                    bounds.Encapsulate(r.bounds);
+                else
+                    bounds = r.bounds;
+                any = true;
+            }
+            if (!any)
+                return;
             block ??= new MaterialPropertyBlock();
             block.Clear();
             block.SetFloat(ProgressId, progress);
@@ -52,7 +65,8 @@ namespace TowerStrategy.Citadel
             block.SetFloat(TopId, bounds.max.y);
             block.SetColor(ColorId, color);
             foreach (var r in state.Renderers)
-                r.SetPropertyBlock(block);
+                if (r != null)
+                    r.SetPropertyBlock(block);
         }
 
         public static void Restore(GameObject go)

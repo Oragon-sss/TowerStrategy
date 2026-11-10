@@ -375,7 +375,6 @@ namespace TowerStrategy.EditorTools
             Set("palette.Hologram", SaveMaterial(new Material(FindShader("TowerStrategy/Hologram")) { name = "M_Hologram" }, CitadelMaterialsDir + "/M_Hologram.mat"));
             Set("palette.FxAdditive", FxMaterial("M_FxAdditive", true));
             Set("palette.FxAlpha", FxMaterial("M_FxAlpha", false));
-            Set("palette.Paving", CitadelLit("M_Paving", new Color(0.56f, 0.5f, 0.47f), 0.25f, 0f));
             Set("smallBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/SmallBug.prefab"));
             Set("heavyBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/HeavyBug.prefab"));
             AudioClip Clip(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{WeaponAudioDir}/SFX_{name}.wav");

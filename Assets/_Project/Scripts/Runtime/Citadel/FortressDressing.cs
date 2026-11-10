@@ -3,7 +3,7 @@ using UnityEngine;
 namespace TowerStrategy.Citadel
 {
     // Everything that makes the fortress read as one place rather than separate buildings, rebuilt whenever the
-    // layout changes: the paved territory with beacons on its edge, glowing energy pipes from the keep to every
+    // layout changes: beacons on the edge of the territory, glowing energy pipes from the keep to every
     // finished tower, and the junctions where modules grow into the keep and into each other.
     public sealed class FortressDressing
     {
@@ -12,7 +12,7 @@ namespace TowerStrategy.Citadel
         readonly CitadelPalette palette;
         int version = -1;
 
-        public float PavedRadius { get; private set; }
+        public float MarkedRadius { get; private set; }
         public int Pipes { get; private set; }
         public int Junctions { get; private set; }
 
@@ -30,7 +30,7 @@ namespace TowerStrategy.Citadel
             for (int i = root.childCount - 1; i >= 0; i--)
                 Util.Destroy(root.GetChild(i).gameObject);
             Pipes = Junctions = 0;
-            Paving(f.TerritoryRadius);
+            Beacons(f.TerritoryRadius);
             foreach (var s in f.Structures)
             {
                 if (!s.Built)
@@ -42,14 +42,11 @@ namespace TowerStrategy.Citadel
             }
         }
 
-        void Paving(float radius)
+        // Small lights standing on the sand along the edge of the territory.
+        void Beacons(float radius)
         {
-            PavedRadius = radius;
+            MarkedRadius = radius;
             var p = palette;
-            CitadelParts.Part(root, MeshFactory.Frustum(radius, radius, 0.12f, 72), p.Paving, new Vector3(0f, 0.06f, 0f), null, "Paving");
-            CitadelParts.Part(root, MeshFactory.Torus(radius, 0.16f, 72, 8), p.Frame, new Vector3(0f, 0.1f, 0f), null, "Curb");
-            for (float r = 6f; r < radius - 1f; r += 6f)
-                CitadelParts.Part(root, MeshFactory.Torus(r, 0.05f, 64, 6), p.Frame, new Vector3(0f, 0.115f, 0f), null, "Seam");
             int beacons = Mathf.Max(8, Mathf.RoundToInt(radius * 0.6f));
             for (int i = 0; i < beacons; i++)
             {

@@ -149,8 +149,14 @@ namespace TowerStrategy.Citadel
                 return;
             var post = v.Levels[0];
             var links = post.transform.Find("Links");
+            // Detach before destroying: in play mode Destroy waits for the end of the frame, and a hologram
+            // re-applied below must not pick the old spans up again.
             for (int i = links.childCount - 1; i >= 0; i--)
-                Util.Destroy(links.GetChild(i).gameObject);
+            {
+                var old = links.GetChild(i);
+                old.SetParent(null, false);
+                Util.Destroy(old.gameObject);
+            }
             var sample = post.GetComponentInChildren<Renderer>();
             int linkCount = 0;
             Vector2Int linkSum = Vector2Int.zero;

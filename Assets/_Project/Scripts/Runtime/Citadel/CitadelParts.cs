@@ -13,7 +13,6 @@ namespace TowerStrategy.Citadel
         public Material Teal;
         public Material Hologram;
         public Material FxAdditive;
-        public Material Paving;
         public Material FxAlpha;
     }
 

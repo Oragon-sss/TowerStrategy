@@ -69,8 +69,8 @@ namespace TowerStrategy.EditorTools
             Expect(west.Levels == 2 && At(f, 7.5f, 0.5f).GunBuilt && game.Jobs.Count == 0, "towers and guns finished", $"west tower {west.Levels} storeys");
             float gunY = game.GunRig(At(f, 7.5f, 0.5f)).Root.transform.position.y;
             Expect(Mathf.Abs(gunY - (Fortress.LevelHeight + CitadelParts.PlatformHeight)) < 0.01f, "a gun stands on the roof of a newly built tower", $"gun at {gunY:0.00} m");
-            Expect(Mathf.Approximately(game.Dressing.PavedRadius, f.TerritoryRadius) && game.Dressing.Pipes == 4,
-                "paving covers the territory, every finished tower has an energy pipe", $"paved {game.Dressing.PavedRadius} m, pipes {game.Dressing.Pipes}");
+            Expect(Mathf.Approximately(game.Dressing.MarkedRadius, f.TerritoryRadius) && game.Dressing.Pipes == 4,
+                "beacons mark the territory edge, every finished tower has an energy pipe", $"marked {game.Dressing.MarkedRadius} m, pipes {game.Dressing.Pipes}");
             Log(game, "built");
             Shot(shots, "01_fortress", 35f, 30f, 48f);
 
@@ -203,7 +203,20 @@ namespace TowerStrategy.EditorTools
             Wall(game, b, a, b, b);
             Wall(game, b, b, a, b);
             Wall(game, a, b, a, a);
-            Simulate(game, 40f);
+            var stroke = new System.Collections.Generic.List<Vector2Int>();
+            stroke.AddRange(Fortress.WallLine(new Vector2Int(C(-9.5f), C(-9.5f)), new Vector2Int(C(-5.5f), C(-10.5f))));
+            stroke.AddRange(Fortress.WallLine(new Vector2Int(C(-5.5f), C(-10.5f)), new Vector2Int(C(-7.5f), C(-6.5f))));
+            stroke.AddRange(Fortress.WallLine(new Vector2Int(C(-7.5f), C(-6.5f)), new Vector2Int(C(-7.5f), C(-10.5f))));
+            Expect(game.TryBuildWallPath(stroke, out var strokeMsg), "a freehand wall stroke that bends and crosses itself", strokeMsg);
+            Simulate(game, 45f);
+            int strokeWalls = 0;
+            foreach (var c in new System.Collections.Generic.HashSet<Vector2Int>(stroke))
+                if (f.At(c.x, c.y) is { Kind: StructureKind.Wall, Built: true } piece)
+                {
+                    strokeWalls++;
+                    game.TryDemolish(piece, out _);
+                }
+            Expect(strokeWalls >= 10 && game.Jobs.Count == 0, "the freehand wall is built in full", $"{strokeWalls} m");
             int walls = Count(f, StructureKind.Wall);
             Expect(game.Jobs.Count == 0 && walls == 88, "ring built: corner towers and walls between them", $"{walls} m of wall");
             Expect(float.IsFinite(game.Nav.Dist[C(40f), C(0.5f)]), "an enclosed keep is still reachable: through a wall", "");
@@ -275,6 +288,13 @@ namespace TowerStrategy.EditorTools
         // The path field must not leak between them: the way in still costs breaking a wall.
         static void CheckDiagonalWalls()
         {
+            // A wall at any angle has one cell per step and no gaps.
+            var slanted = Fortress.WallLine(new Vector2Int(10, 10), new Vector2Int(22, 15));
+            bool joined = slanted.Count == 13;
+            for (int i = 1; i < slanted.Count; i++)
+                joined &= Mathf.Abs(slanted[i].x - slanted[i - 1].x) <= 1 && Mathf.Abs(slanted[i].y - slanted[i - 1].y) <= 1 && slanted[i] != slanted[i - 1];
+            Expect(joined, "a wall at any angle is one unbroken chain of metres", $"{slanted.Count} m for a 12 x 5 m line");
+
             var f = new Fortress(Fortress.MaxKeepLevel);
             var nav = new NavField();
             nav.Rebuild(f);

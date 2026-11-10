@@ -9,8 +9,9 @@ using UnityEngine.Rendering;
 namespace TowerStrategy
 {
     // Mouse/keyboard building. Towers go on any free ground inside the territory (click an existing tower to add
-    // a storey), guns go on tower roofs, walls are dragged from point to point. A ghost shows what will be
-    // built: green = allowed, red = not.
+    // a storey), guns go on tower roofs. Walls are drawn: hold the button and the wall follows the cursor along
+    // any path; hold Shift for a straight line at any angle. A ghost shows what will be built: green = allowed,
+    // red = not.
     public sealed partial class CitadelGame
     {
         static readonly (Key key, BuildTool tool)[] ToolKeys =
@@ -26,7 +27,8 @@ namespace TowerStrategy
         Structure hoverStructure;
         Vector2Int hoverCell;
         bool hasHover;
-        Vector2Int? wallStart;
+        readonly List<Vector2Int> wallPath = new();   // the stroke being drawn
+        bool drawingWall;
         bool moduleRotated;
         readonly Dictionary<BuildTool, GameObject> ghosts = new();
         readonly List<GameObject> wallGhosts = new();
@@ -69,7 +71,7 @@ namespace TowerStrategy
         public void SelectTool(BuildTool tool)
         {
             Tool = tool;
-            wallStart = null;
+            drawingWall = false;
             ShowMessage(null);
         }
 
@@ -105,18 +107,24 @@ namespace TowerStrategy
 
             UpdateHover(mouse);
             if (mouse != null && !hasHover && mouse.leftButton.wasReleasedThisFrame)
-                wallStart = null;   // the drag ended off the ground: drop it
+                drawingWall = false;   // the stroke ended off the ground: drop it
             if (mouse == null || !hasHover)
                 return;
             string text = null;
             if (Tool == BuildTool.Wall)
             {
                 if (mouse.leftButton.wasPressedThisFrame && !PointerOverGui(mouse))
-                    wallStart = hoverCell;
-                else if (mouse.leftButton.wasReleasedThisFrame && wallStart.HasValue)
                 {
-                    TryBuildWall(wallStart.Value, hoverCell, out text);
-                    wallStart = null;
+                    drawingWall = true;
+                    wallPath.Clear();
+                    wallPath.Add(hoverCell);
+                }
+                if (drawingWall)
+                    ExtendWall(keyboard != null && keyboard.shiftKey.isPressed);
+                if (mouse.leftButton.wasReleasedThisFrame && drawingWall)
+                {
+                    TryBuildWallPath(wallPath, out text);
+                    drawingWall = false;
                     ShowMessage(text);
                 }
                 return;
@@ -145,6 +153,27 @@ namespace TowerStrategy
             }
             ShowMessage(text);
         }
+
+        // The stroke follows the cursor; with Shift it is one straight line from where the stroke began.
+        void ExtendWall(bool straight)
+        {
+            var last = wallPath[^1];
+            if (straight)
+            {
+                var first = wallPath[0];
+                wallPath.Clear();
+                wallPath.AddRange(Fortress.WallLine(first, hoverCell));
+            }
+            else if (last != hoverCell && wallPath.Count < 400)
+            {
+                var step = Fortress.WallLine(last, hoverCell);
+                for (int i = 1; i < step.Count; i++)
+                    wallPath.Add(step[i]);
+            }
+        }
+
+        // What the wall tool would build right now: the stroke in progress, or the single metre under the cursor.
+        List<Vector2Int> WallPreview() => drawingWall ? wallPath : new List<Vector2Int> { hoverCell };
 
         static bool IsModuleTool(BuildTool tool) => tool == BuildTool.RepairBay || tool == BuildTool.Workshop;
         static StructureKind ModuleKind(BuildTool tool) => tool == BuildTool.Workshop ? StructureKind.Workshop : StructureKind.RepairBay;
@@ -208,10 +237,10 @@ namespace TowerStrategy
             if (Tool == BuildTool.Wall)
             {
                 // A ghost post on every metre that would be built; the whole line in red if it cannot be.
-                var from = wallStart ?? hoverCell;
-                bool ok = CanBuildWall(from, hoverCell, out _, out var cells);
+                var path = WallPreview();
+                bool ok = CanBuildWallPath(path, out _, out var cells);
                 if (!ok)
-                    cells = Fortress.WallLine(from, hoverCell);
+                    cells = path;
                 for (int i = 0; i < cells.Count; i++)
                 {
                     if (i == wallGhosts.Count)
