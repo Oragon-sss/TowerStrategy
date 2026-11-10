@@ -73,13 +73,14 @@ namespace TowerStrategy.EditorTools
             Shot(shots, "01_fortress", 35f, 30f, 48f);
 
             CheckCover(game, west);
+            ModuleTest(game, west, shots);
             CrowdBenchmark(game, false);
             CrowdBenchmark(game, true);
 
             game.SpawnSmall(30);
             game.SpawnHeavy(2);
             Simulate(game, 16f);
-            Shot(shots, "02_battle", 20f, 26f, 60f);
+            Shot(shots, "02b_battle", 20f, 26f, 60f);
             Simulate(game, 50f);
             Log(game, "battle 66s");
             Survivors(game);
@@ -145,6 +146,37 @@ namespace TowerStrategy.EditorTools
             Simulate(game, 0.5f);
             turrets.SmartTargeting = true;
             turrets.WallsBlockShots = true;
+            game.RepairKeep();
+        }
+
+        // Keep modules: they must grow from the keep, the keep level limits their number, the workshop adds a
+        // build slot, repair drones mend damage, and a destroyed module takes its function with it.
+        static void ModuleTest(CitadelGame game, Structure tower, string shots)
+        {
+            var f = game.Fortress;
+            Expect(!game.TryBuildModule(StructureKind.RepairBay, C(-12f), C(-12f), false, out var msg), "a module cannot stand apart from the keep", msg);
+            Expect(game.TryBuildModule(StructureKind.RepairBay, C(4f), C(0f), false, out msg), "repair bay against the keep's east side", msg);
+            Expect(game.TryBuildModule(StructureKind.Workshop, C(0f), C(4f), true, out msg), "workshop (turned) against the keep's north side", msg);
+            Expect(!game.TryBuildModule(StructureKind.RepairBay, C(-4f), C(-4f), false, out msg), "keep level 3 carries two modules", msg);
+            Simulate(game, 18f);
+            var bay = At(f, 4f, 0f);
+            var workshop = At(f, 0f, 4f);
+            Expect(bay.Built && workshop.Built && game.Construction.Parallel == 3 && game.Construction.Speed > 1.2f && game.RepairDrones == 2,
+                "modules finished: three build slots, two repair drones", $"slots {game.Construction.Parallel}, speed x{game.Construction.Speed:0.00}");
+            Shot(shots, "02_modules", 235f, 30f, 30f);
+
+            game.Damage(tower, 300f);
+            game.Damage(f.Keep, 400f);
+            float towerBefore = tower.Health, keepBefore = f.Keep.Health;
+            Simulate(game, 12f);
+            Expect(tower.Health >= tower.MaxHealth - 1f && f.Keep.Health > keepBefore + 100f, "repair drones mend the tower, then the keep",
+                $"tower {towerBefore:0} -> {tower.Health:0}/{tower.MaxHealth:0}, keep {keepBefore:0} -> {f.Keep.Health:0}");
+
+            game.Damage(workshop, 9999f);
+            game.Damage(bay, 9999f);
+            Simulate(game, 0.5f);
+            Expect(workshop.Destroyed && bay.Destroyed && game.Construction.Parallel == 2 && game.RepairDrones == 0,
+                "destroyed modules take their function with them", $"slots {game.Construction.Parallel}, repair drones {game.RepairDrones}");
             game.RepairKeep();
         }
 

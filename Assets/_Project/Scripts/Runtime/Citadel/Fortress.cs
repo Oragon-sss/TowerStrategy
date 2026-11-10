@@ -47,6 +47,23 @@ namespace TowerStrategy.Citadel
         int nextId = 1;
 
         public float TerritoryRadius => 12f + 4f * (Keep.Levels - 1);
+        public int MaxModules => Keep.Levels - 1;   // how many modules the keep can carry
+
+        public int ModuleCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var s in Structures)
+                    if (s.IsModule)
+                        n++;
+                return n;
+            }
+        }
+
+        // Footprint of a module in metres; the workshop can be turned.
+        public static Vector2Int ModuleSize(StructureKind kind, bool rotated) =>
+            kind == StructureKind.Workshop ? (rotated ? new Vector2Int(6, 4) : new Vector2Int(4, 6)) : new Vector2Int(4, 4);
         public int MaxTowerLevels => Mathf.Max(1, Keep.Levels - 1);
 
         public Fortress(int keepLevel)

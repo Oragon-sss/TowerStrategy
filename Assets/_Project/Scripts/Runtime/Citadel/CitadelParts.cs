@@ -295,6 +295,57 @@ namespace TowerStrategy.Citadel
             Part(links, Box(0.16f, 0.5f, 0.1f, 0.04f), p.Glow, direction * half * 0.5f + rot * new Vector3(-0.33f, 1.5f, 0f), rot);
         }
 
+        // Keep modules: one-storey buildings that grow from the keep. Origin at the ground in the middle of the
+        // footprint; the workshop is modelled 4 m wide (x) by 6 m long (z) and turned by the view when rotated.
+        public static GameObject ModuleBuilding(Transform parent, StructureKind kind, CitadelPalette p)
+        {
+            var t = new GameObject(kind.ToString()).transform;
+            t.SetParent(parent, false);
+            if (kind == StructureKind.RepairBay)
+            {
+                Part(t, Box(3.8f, 0.3f, 3.8f, 0.1f), p.Frame, new Vector3(0f, 0.15f, 0f));
+                Part(t, Box(3.5f, 2.1f, 3.5f, 0.3f), p.Panel, new Vector3(0f, 1.35f, 0f));
+                Part(t, Box(3.7f, 0.24f, 3.7f, 0.1f), p.Trim, new Vector3(0f, 2.5f, 0f));
+                FourCorners(t, Box(0.5f, 2.0f, 0.5f, 0.14f), p.Trim, 1.55f, 1.3f);
+                FourSides(t, Box(1.4f, 1.2f, 0.14f, 0.05f), p.Frame, new Vector3(0f, 1.1f, 1.78f));
+                FourSides(t, Box(1.0f, 0.14f, 0.1f, 0.04f), p.Teal, new Vector3(0f, 1.9f, 1.8f));
+                Part(t, Cyl(1.3f, 0.12f), p.Frame, new Vector3(0f, 2.68f, 0f));
+                Part(t, MeshFactory.Torus(1.05f, 0.07f), p.Teal, new Vector3(0f, 2.76f, 0f));
+                Part(t, Cyl(0.06f, 1.3f), p.Frame, new Vector3(1.4f, 3.25f, 1.4f));
+                Part(t, MeshFactory.Sphere(0.26f), p.Teal, new Vector3(1.4f, 3.95f, 1.4f));
+                return t.gameObject;
+            }
+            Part(t, Box(3.8f, 0.3f, 5.8f, 0.1f), p.Frame, new Vector3(0f, 0.15f, 0f));
+            Part(t, Box(3.5f, 2.3f, 5.5f, 0.3f), p.Panel, new Vector3(0f, 1.45f, 0f));
+            Part(t, Box(3.7f, 0.24f, 5.7f, 0.1f), p.Trim, new Vector3(0f, 2.7f, 0f));
+            for (int i = -1; i <= 1; i++)
+                Part(t, Box(3.66f, 2.2f, 0.3f, 0.1f), p.Trim, new Vector3(0f, 1.4f, i * 1.9f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Part(t, Box(2.0f, 1.8f, 0.16f, 0.06f), p.Frame, new Vector3(0f, 1.2f, s * 2.8f));
+                Part(t, Box(1.6f, 0.14f, 0.1f, 0.04f), p.Glow, new Vector3(0f, 2.25f, s * 2.82f));
+                Part(t, Cyl(0.28f, 1.0f), p.Frame, new Vector3(s * 1.0f, 3.3f, -1.8f));
+                Part(t, Cyl(0.33f, 0.14f), p.Trim, new Vector3(s * 1.0f, 3.85f, -1.8f));
+                Part(t, Box(0.2f, 0.9f, 0.2f, 0.06f), p.Frame, new Vector3(s * 1.5f, 3.25f, 1.0f));
+            }
+            Part(t, Box(3.3f, 0.2f, 0.24f, 0.06f), p.Trim, new Vector3(0f, 3.72f, 1.0f));
+            Part(t, Box(0.5f, 0.3f, 0.4f, 0.08f), p.Glow, new Vector3(0.4f, 3.5f, 1.0f));
+            return t.gameObject;
+        }
+
+        // A small quadcopter: teal light for repair drones, blue for build drones.
+        public static GameObject Drone(Transform parent, CitadelPalette p, bool builder)
+        {
+            var t = new GameObject(builder ? "BuildDrone" : "RepairDrone").transform;
+            t.SetParent(parent, false);
+            Part(t, MeshFactory.Sphere(0.5f), p.Frame, Vector3.zero);
+            Part(t, Box(1.2f, 0.06f, 0.12f, 0.03f), p.Trim, Vector3.zero, Quaternion.Euler(0f, 45f, 0f));
+            Part(t, Box(1.2f, 0.06f, 0.12f, 0.03f), p.Trim, Vector3.zero, Quaternion.Euler(0f, -45f, 0f));
+            FourCorners(t, Cyl(0.22f, 0.04f), p.Panel, 0.42f, 0.06f);
+            Part(t, MeshFactory.Sphere(0.22f), builder ? p.Glow : p.Teal, new Vector3(0f, -0.26f, 0f));
+            return t.gameObject;
+        }
+
         // Ground floor of the core; origin at the ground.
         public static GameObject CoreBase(Transform parent, CitadelPalette p)
         {

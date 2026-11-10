@@ -13,6 +13,7 @@ namespace TowerStrategy
         {
             (BuildTool.Tower, "1", "Башня"), (BuildTool.Minigun, "2", "Миниган"), (BuildTool.Autocannon, "3", "Автопушка"),
             (BuildTool.HeavyCannon, "4", "Тяж. пушка"), (BuildTool.Wall, "5", "Стена"), (BuildTool.Demolish, "6", "Снести"),
+            (BuildTool.RepairBay, "7", "Рем. дроны"), (BuildTool.Workshop, "8", "Мастерская"),
         };
 
         float guiScale = 1f;
@@ -30,7 +31,7 @@ namespace TowerStrategy
             guiRects.Clear();
 
             DrawHealthBars();
-            DrawStatus(new Rect(16f, 16f, 400f, 330f));
+            DrawStatus(new Rect(16f, 16f, 400f, 360f));
             DrawTestPanel(new Rect(width - 296f, 16f, 280f, 456f));
             DrawToolbar(width);
             DrawHoverInfo();
@@ -84,6 +85,7 @@ namespace TowerStrategy
             GUILayout.Space(6f);
             GUILayout.Label($"Уровень донжона  {keep.Levels} / {Fortress.MaxKeepLevel}", label);
             GUILayout.Label($"Территория  {Fortress.TerritoryRadius:0} м     Башни до  {Fortress.MaxTowerLevels} эт.", label);
+            GUILayout.Label($"Модули  {Fortress.ModuleCount} / {Fortress.MaxModules}     Рем. дронов  {RepairDrones}", label);
             GUILayout.Label($"Жуков на поле  {EnemyCount}     Убито  {Kills}", label);
             GUILayout.Space(6f);
             GUILayout.Label($"Стройка ({construction.Parallel} одновременно)", small);
@@ -142,6 +144,7 @@ namespace TowerStrategy
                     BuildTool.Tower => $"от {Fortress.TowerCost(1)}",
                     BuildTool.Wall => $"{Fortress.WallCost} за метр",
                     BuildTool.Demolish => "возврат 50%",
+                    BuildTool.RepairBay or BuildTool.Workshop => Fortress.ModuleCost(ModuleKind(tool)).ToString(),
                     _ => Fortress.GunCost(Fortress.ToGun(tool)).ToString(),
                 };
                 GUI.backgroundColor = Tool == tool ? new Color(0.4f, 0.75f, 1f) : normal;
@@ -155,7 +158,7 @@ namespace TowerStrategy
             if (GUI.Button(new Rect(x, y, w, h), $"U  Донжон ↑\n<size=15>{keepCost}</size>", button))
                 RaiseKeep();
             GUI.Label(new Rect(area.x - 200f, area.yMax + 2f, area.width + 400f, 24f),
-                "ЛКМ — строить (стену тянуть)   ПКМ / Q E — вращать   колесо — зум   WASD — сдвиг   Esc — снять инструмент", center);
+                "ЛКМ — строить (стену тянуть)   R — повернуть мастерскую   ПКМ / Q E — вращать   колесо — зум   WASD — сдвиг   Esc — снять инструмент", center);
         }
 
         void DrawHoverInfo()
@@ -189,6 +192,13 @@ namespace TowerStrategy
                 case BuildTool.HeavyCannon:
                     ok = CanBuildGun(s, Fortress.ToGun(Tool), out reason);
                     cost = Fortress.GunCost(Fortress.ToGun(Tool));
+                    break;
+                case BuildTool.RepairBay:
+                case BuildTool.Workshop:
+                    ok = CanBuildModule(ModuleKind(Tool), hoverCell.x, hoverCell.y, moduleRotated, out reason, out _);
+                    cost = Fortress.ModuleCost(ModuleKind(Tool));
+                    text = Tool == BuildTool.Workshop ? "Мастерская: +1 стройка одновременно, стройка на четверть быстрее"
+                        : "Отсек ремонтных дронов: 2 дрона чинят повреждённые постройки";
                     break;
                 case BuildTool.Wall:
                     ok = CanBuildWall(wallStart ?? hoverCell, hoverCell, out reason, out var cells);

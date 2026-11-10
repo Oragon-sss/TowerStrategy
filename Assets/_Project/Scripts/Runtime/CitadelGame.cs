@@ -35,11 +35,13 @@ namespace TowerStrategy
         public NavField Nav => nav;
         public IReadOnlyList<EnemyAgent> Enemies => enemies.Alive;
         public ModuleRig GunRig(Structure tower) => view.Gun(tower);
+        public int RepairDrones => drones.RepairDrones;
 
         FortressView view;
         ConstructionSystem construction;
         EnemySystem enemies;
         TurretSystem turrets;
+        DroneSystem drones;
         FxSystem fx;
         NavField nav;
         EnemyKind smallKind, heavyKind;
@@ -78,6 +80,7 @@ namespace TowerStrategy
             enemies = new EnemySystem(enemyRoot);
             enemies.Killed += OnKilled;
             turrets = new TurretSystem(fxRoot, palette, fx, sounds);
+            drones = new DroneSystem(Child("Drones"), palette, fx);
 
             // The starting defence: one finished tower with a minigun west of the keep.
             var tower = Fortress.Add(StructureKind.Tower, Fortress.ToCell(-8f), Fortress.ToCell(-1f), Fortress.TowerSize, Fortress.TowerSize, 1);
@@ -115,7 +118,9 @@ namespace TowerStrategy
         {
             if (!GameOver)
             {
+                UpdateWorkshops();
                 construction.Tick(dt, OnJobProgress, OnJobComplete);
+                drones.Tick(dt, Fortress, construction, view.Top, Repair);
                 TickWaves(dt);
             }
             RefreshNav(dt);
@@ -260,6 +265,49 @@ namespace TowerStrategy
             Enqueue(job);
             foreach (var s in job.Targets)
                 view.RefreshWallsAround(s);
+            message = $"{job.Title}: строится";
+            return true;
+        }
+
+        // Every finished workshop adds a build slot and speeds all building up by a quarter.
+        void UpdateWorkshops()
+        {
+            int workshops = 0;
+            foreach (var s in Fortress.Structures)
+                if (s.Kind == StructureKind.Workshop && s.Built)
+                    workshops++;
+            construction.Parallel = ConstructionSystem.BaseParallel + workshops;
+            construction.Speed = 1f + 0.25f * workshops;
+        }
+
+        // A keep module centred on the cell. It must share a side with the keep or with another module,
+        // and the keep level limits how many there can be.
+        public bool CanBuildModule(StructureKind kind, int cx, int cz, bool rotated, out string reason, out RectInt rect)
+        {
+            var size = Fortress.ModuleSize(kind, rotated);
+            rect = new RectInt(cx - size.x / 2, cz - size.y / 2, size.x, size.y);
+            if (Fortress.ModuleCount >= Fortress.MaxModules)
+            {
+                reason = $"Донжон {Fortress.Keep.Levels} ур. держит модулей: {Fortress.MaxModules}. Поднимите донжон";
+                return false;
+            }
+            if (!Fortress.CanPlace(rect.x, rect.y, rect.width, rect.height, out reason))
+                return false;
+            if (!Fortress.TouchesHeart(rect.x, rect.y, rect.width, rect.height))
+                reason = "Модуль должен примыкать стороной к донжону или к другому модулю";
+            return reason == null;
+        }
+
+        public bool TryBuildModule(StructureKind kind, int cx, int cz, bool rotated, out string message)
+        {
+            if (!CanBuildModule(kind, cx, cz, rotated, out message, out var rect) || !Pay(Fortress.ModuleCost(kind), out message))
+                return false;
+            var s = Fortress.Add(kind, rect.x, rect.y, rect.width, rect.height, 1);
+            var job = new BuildJob { Kind = JobKind.Module };
+            job.Targets.Add(s);
+            job.Pieces.Add(view.AddModule(s));
+            view.RefreshWallsAround(s);
+            Enqueue(job);
             message = $"{job.Title}: строится";
             return true;
         }

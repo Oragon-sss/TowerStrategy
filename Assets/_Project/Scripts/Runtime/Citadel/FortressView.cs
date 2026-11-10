@@ -174,6 +174,17 @@ namespace TowerStrategy.Citadel
             }
         }
 
+        public GameObject AddModule(Structure s)
+        {
+            var v = Get(s);
+            var part = CitadelParts.ModuleBuilding(v.Root.transform, s.Kind, palette);
+            if (s.SizeX > s.SizeZ)
+                part.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            v.Levels.Add(part);
+            v.Top = s.Top;
+            return part;
+        }
+
         public GameObject RootOf(Structure s) => Get(s).Root;
 
         public void Remove(Structure s)

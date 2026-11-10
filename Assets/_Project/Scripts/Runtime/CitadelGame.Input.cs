@@ -17,6 +17,7 @@ namespace TowerStrategy
         {
             (Key.Digit1, BuildTool.Tower), (Key.Digit2, BuildTool.Minigun), (Key.Digit3, BuildTool.Autocannon),
             (Key.Digit4, BuildTool.HeavyCannon), (Key.Digit5, BuildTool.Wall), (Key.Digit6, BuildTool.Demolish),
+            (Key.Digit7, BuildTool.RepairBay), (Key.Digit8, BuildTool.Workshop),
         };
 
         public BuildTool Tool { get; private set; } = BuildTool.Tower;
@@ -26,6 +27,7 @@ namespace TowerStrategy
         Vector2Int hoverCell;
         bool hasHover;
         Vector2Int? wallStart;
+        bool moduleRotated;
         readonly Dictionary<BuildTool, GameObject> ghosts = new();
         readonly List<GameObject> wallGhosts = new();
         readonly List<Rect> guiRects = new();
@@ -95,6 +97,8 @@ namespace TowerStrategy
                         SelectTool(tool);
                 if (keyboard.uKey.wasPressedThisFrame)
                     RaiseKeep();
+                if (keyboard.rKey.wasPressedThisFrame)
+                    moduleRotated = !moduleRotated;
                 if (keyboard.escapeKey.wasPressedThisFrame)
                     SelectTool(BuildTool.None);
             }
@@ -132,11 +136,18 @@ namespace TowerStrategy
                 case BuildTool.Demolish:
                     TryDemolish(hoverStructure, out text);
                     break;
+                case BuildTool.RepairBay:
+                case BuildTool.Workshop:
+                    TryBuildModule(ModuleKind(Tool), hoverCell.x, hoverCell.y, moduleRotated, out text);
+                    break;
                 default:
                     return;
             }
             ShowMessage(text);
         }
+
+        static bool IsModuleTool(BuildTool tool) => tool == BuildTool.RepairBay || tool == BuildTool.Workshop;
+        static StructureKind ModuleKind(BuildTool tool) => tool == BuildTool.Workshop ? StructureKind.Workshop : StructureKind.RepairBay;
 
         bool PointerOverGui(Mouse mouse)
         {
@@ -174,7 +185,7 @@ namespace TowerStrategy
                     best = d;
                     hoverStructure = s;
                 }
-            if (hoverStructure != null && Tool != BuildTool.Wall)
+            if (hoverStructure != null && Tool != BuildTool.Wall && !IsModuleTool(Tool))
             {
                 hoverCell = new Vector2Int(hoverStructure.X + hoverStructure.SizeX / 2, hoverStructure.Z + hoverStructure.SizeZ / 2);
                 hasHover = true;
@@ -216,6 +227,16 @@ namespace TowerStrategy
                 }
                 return;
             }
+            if (IsModuleTool(Tool))
+            {
+                bool can = CanBuildModule(ModuleKind(Tool), hoverCell.x, hoverCell.y, moduleRotated, out _, out var rect);
+                var building = Ghost(Tool);
+                building.transform.position = new Vector3(rect.x - Fortress.Half + rect.width * 0.5f, 0f, rect.y - Fortress.Half + rect.height * 0.5f);
+                building.transform.rotation = rect.width > rect.height ? Quaternion.Euler(0f, 90f, 0f) : Quaternion.identity;
+                building.SetActive(true);
+                Hologram.SetProgress(building, 1f, can ? Hologram.AllowedColor : Hologram.DeniedColor);
+                return;
+            }
             var gun = Fortress.ToGun(Tool);
             if (Tool != BuildTool.Tower && gun == ModuleType.None)
                 return;
@@ -246,8 +267,8 @@ namespace TowerStrategy
         {
             if (ghosts.TryGetValue(tool, out var ghost))
                 return ghost;
-            ghost = tool == BuildTool.Tower
-                ? CitadelParts.TowerBlock(runtimeRoot, palette)
+            ghost = tool == BuildTool.Tower ? CitadelParts.TowerBlock(runtimeRoot, palette)
+                : IsModuleTool(tool) ? CitadelParts.ModuleBuilding(runtimeRoot, ModuleKind(tool), palette)
                 : CitadelParts.Module(runtimeRoot, Fortress.ToGun(tool), palette).Root;
             ghost.name = "Ghost_" + tool;
             Hologram.Apply(ghost, palette.Hologram);
