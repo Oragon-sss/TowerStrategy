@@ -1,0 +1,315 @@
+using System;
+using UnityEngine;
+
+namespace TowerStrategy.Citadel
+{
+    [Serializable]
+    public sealed class CitadelPalette
+    {
+        public Material Panel;
+        public Material Trim;
+        public Material Frame;
+        public Material Glow;
+        public Material Teal;
+        public Material Hologram;
+        public Material FxAdditive;
+        public Material FxAlpha;
+    }
+
+    // Moving parts of a module that the turret logic animates.
+    // Yaw turns around the vertical axis, Pitch (a child of Yaw) raises and lowers the gun around its trunnions.
+    // The bore axis runs along Pitch's local +Z through its origin, and Muzzle sits on that axis with the same
+    // rotation, so aiming Pitch at a point makes the shot pass through that point.
+    public sealed class ModuleRig
+    {
+        public ModuleType Type;
+        public GameObject Root;
+        public Transform Yaw;
+        public Transform Pitch;
+        public Transform Muzzle;
+        public Transform[] Spinners = Array.Empty<Transform>();
+        public Transform Barrel;
+        public Vector3 BarrelRest;
+        public float MuzzleDistance;
+        public float PivotForward;   // trunnions sit this far in front of the turning axis
+    }
+
+    // Builds citadel pieces from bevelled primitives in the style of the concept sheets:
+    // white panels, orange trims, graphite frames, blue glow. Sizes follow the 4 x 4 x 3 m grid.
+    public static class CitadelParts
+    {
+        public const float PlatformHeight = 0.38f;
+        public const float PedestalTop = 1.28f;
+        static readonly Quaternion AlongZ = Quaternion.Euler(90f, 0f, 0f);
+        static readonly Quaternion AlongX = Quaternion.Euler(0f, 0f, 90f);
+
+        // Trunnion axis relative to the top of the pedestal (y up, z forward from the turning axis).
+        // Mounting it forward lets the barrel dip past the turntable instead of into it.
+        public static Vector3 PivotOffset(ModuleType type) => type switch
+        {
+            ModuleType.Minigun => new Vector3(0f, 0.82f, 0.42f),
+            ModuleType.Autocannon => new Vector3(0f, 0.85f, 0.35f),
+            ModuleType.HeavyCannon => new Vector3(0f, 1.08f, 0.3f),
+            _ => Vector3.zero,
+        };
+
+        // Height of the trunnion axis above the module origin (the platform deck).
+        public static float PivotHeight(ModuleType type) => PedestalTop + PivotOffset(type).y;
+
+        static Mesh Box(float x, float y, float z, float r) => MeshFactory.RoundedBox(new Vector3(x, y, z), r);
+        static Mesh Cyl(float r, float h) => MeshFactory.Frustum(r, r, h);
+
+        public static GameObject Part(Transform parent, Mesh mesh, Material material, Vector3 position, Quaternion? rotation = null, string name = "Part")
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = position;
+            go.transform.localRotation = rotation ?? Quaternion.identity;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return go;
+        }
+
+        static Transform Group(Transform parent, string name, Vector3 position)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.localPosition = position;
+            return t;
+        }
+
+        // Places the same part on all four sides, `local` is the offset for the +Z side.
+        static void FourSides(Transform parent, Mesh mesh, Material material, Vector3 local)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var rot = Quaternion.Euler(0f, i * 90f, 0f);
+                Part(parent, mesh, material, rot * local, rot);
+            }
+        }
+
+        static void FourCorners(Transform parent, Mesh mesh, Material material, float offset, float y)
+        {
+            for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                Part(parent, mesh, material, new Vector3(sx * offset, y, sz * offset));
+        }
+
+        // One storey of a column; origin at the bottom centre.
+        public static GameObject Block(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("Block").transform;
+            t.SetParent(parent, false);
+            Part(t, Box(3.7f, 2.6f, 3.7f, 0.3f), p.Panel, new Vector3(0f, 1.45f, 0f));
+            Part(t, Box(3.86f, 0.36f, 3.86f, 0.12f), p.Frame, new Vector3(0f, 0.18f, 0f));
+            Part(t, Box(3.88f, 0.26f, 3.88f, 0.1f), p.Trim, new Vector3(0f, 2.86f, 0f));
+            FourCorners(t, Box(0.55f, 2.3f, 0.55f, 0.15f), p.Trim, 1.62f, 1.5f);
+            FourSides(t, Box(1.7f, 1.1f, 0.14f, 0.05f), p.Frame, new Vector3(0f, 1.2f, 1.84f));
+            FourSides(t, Box(1.3f, 0.16f, 0.1f, 0.04f), p.Glow, new Vector3(0f, 1.98f, 1.86f));
+            FourSides(t, Box(0.22f, 0.7f, 0.1f, 0.04f), p.Glow, new Vector3(0.6f, 1.2f, 1.92f));
+            return t.gameObject;
+        }
+
+        // Roof of a column that carries a module; origin at the top of the column.
+        // Kept low at the edges so a lowered barrel never sinks into it.
+        public static GameObject Platform(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("Platform").transform;
+            t.SetParent(parent, false);
+            Part(t, Box(3.9f, 0.3f, 3.9f, 0.1f), p.Frame, new Vector3(0f, 0.15f, 0f));
+            Part(t, Box(3.4f, 0.1f, 3.4f, 0.04f), p.Panel, new Vector3(0f, 0.33f, 0f));
+            FourSides(t, Box(3.0f, 0.12f, 0.16f, 0.05f), p.Trim, new Vector3(0f, 0.41f, 1.8f));
+            FourCorners(t, Box(0.42f, 0.2f, 0.42f, 0.08f), p.Frame, 1.74f, 0.42f);
+            Part(t, MeshFactory.Torus(1.15f, 0.06f), p.Glow, new Vector3(0f, 0.39f, 0f));
+            return t.gameObject;
+        }
+
+        public static ModuleRig Module(Transform parent, ModuleType type, CitadelPalette p)
+        {
+            var rig = new ModuleRig { Type = type };
+            var t = new GameObject(CitadelModel.ModuleName(type)).transform;
+            t.SetParent(parent, false);
+            rig.Root = t.gameObject;
+
+            if (type == ModuleType.Repair)
+            {
+                Part(t, Box(2.1f, 0.7f, 2.1f, 0.22f), p.Panel, new Vector3(0f, 0.35f, 0f));
+                FourCorners(t, Box(0.45f, 0.72f, 0.45f, 0.12f), p.Trim, 0.88f, 0.36f);
+                Part(t, MeshFactory.Torus(0.82f, 0.05f), p.Glow, new Vector3(0f, 0.72f, 0f));
+                Part(t, MeshFactory.Frustum(0.42f, 0.3f, 1.3f), p.Panel, new Vector3(0f, 1.35f, 0f));
+                Part(t, Cyl(0.5f, 0.15f), p.Trim, new Vector3(0f, 2.05f, 0f));
+                var ring = Group(t, "Yaw", new Vector3(0f, 1.7f, 0f));
+                Part(ring, MeshFactory.Torus(0.85f, 0.09f), p.Teal, Vector3.zero);
+                Part(ring, MeshFactory.Torus(0.6f, 0.06f), p.Teal, Vector3.zero, Quaternion.Euler(70f, 0f, 0f));
+                Part(t, MeshFactory.Sphere(0.55f), p.Teal, new Vector3(0f, 2.45f, 0f));
+                rig.Yaw = ring;
+                return rig;
+            }
+
+            // Pedestal shared by all guns: a narrow column so the barrel can dip over it.
+            Part(t, MeshFactory.Frustum(1.05f, 0.95f, 0.24f), p.Frame, new Vector3(0f, 0.12f, 0f));
+            FourCorners(t, Box(0.34f, 0.3f, 0.34f, 0.1f), p.Trim, 0.6f, 0.36f);
+            Part(t, MeshFactory.Frustum(0.62f, 0.5f, 0.9f), p.Panel, new Vector3(0f, 0.69f, 0f));
+            Part(t, MeshFactory.Torus(0.54f, 0.05f), p.Glow, new Vector3(0f, 0.9f, 0f));
+            Part(t, Cyl(0.58f, 0.14f), p.Trim, new Vector3(0f, 1.21f, 0f));
+
+            rig.Yaw = Group(t, "Yaw", new Vector3(0f, PedestalTop, 0f));
+            rig.Pitch = Group(rig.Yaw, "Pitch", PivotOffset(type));
+            rig.PivotForward = PivotOffset(type).z;
+            switch (type)
+            {
+                case ModuleType.Minigun: Minigun(rig, p); break;
+                case ModuleType.Autocannon: Autocannon(rig, p); break;
+                case ModuleType.HeavyCannon: HeavyCannon(rig, p); break;
+            }
+            rig.MuzzleDistance = rig.Pitch.InverseTransformPoint(rig.Muzzle.position).z;
+            return rig;
+        }
+
+        // Six-barrel rotary gun: short, light, turns fast, dips steeply.
+        static void Minigun(ModuleRig rig, CitadelPalette p)
+        {
+            Transform yaw = rig.Yaw, pitch = rig.Pitch;
+            Part(yaw, Cyl(0.48f, 0.14f), p.Frame, new Vector3(0f, 0.07f, 0f));
+            Part(yaw, Box(1.14f, 0.12f, 0.6f, 0.04f), p.Panel, new Vector3(0f, 0.2f, 0f));
+            for (int s = -1; s <= 1; s += 2)
+                Part(yaw, Box(0.14f, 0.86f, 0.5f, 0.05f), p.Frame, new Vector3(s * 0.5f, 0.69f, 0.42f));
+
+            Part(pitch, Box(0.78f, 0.6f, 0.85f, 0.18f), p.Trim, Vector3.zero);
+            Part(pitch, Box(0.6f, 0.08f, 0.62f, 0.03f), p.Panel, new Vector3(0f, 0.32f, -0.02f));
+            Part(pitch, Box(0.8f, 0.14f, 0.28f, 0.04f), p.Frame, new Vector3(0f, -0.05f, 0.2f));
+            Part(pitch, Box(0.14f, 0.18f, 0.3f, 0.05f), p.Frame, new Vector3(0.18f, 0.42f, 0.02f));
+            Part(pitch, Cyl(0.3f, 0.26f), p.Frame, new Vector3(-0.74f, 0f, 0f), AlongX);
+            Part(pitch, Cyl(0.16f, 0.28f), p.Glow, new Vector3(-0.74f, 0f, 0f), AlongX);
+            Part(pitch, Cyl(0.16f, 0.1f), p.Frame, new Vector3(0.62f, 0f, 0f), AlongX);
+
+            var spinner = Group(pitch, "Spinner", new Vector3(0f, 0f, 0.43f));
+            Part(spinner, Cyl(0.26f, 0.2f), p.Frame, new Vector3(0f, 0f, 0.1f), AlongZ);
+            Part(spinner, Cyl(0.06f, 1.3f), p.Panel, new Vector3(0f, 0f, 0.8f), AlongZ);
+            for (int b = 0; b < 6; b++)
+            {
+                float a = b * Mathf.PI / 3f;
+                Part(spinner, Cyl(0.045f, 1.45f), p.Frame, new Vector3(Mathf.Cos(a) * 0.14f, Mathf.Sin(a) * 0.14f, 0.85f), AlongZ);
+            }
+            Part(spinner, Cyl(0.22f, 0.07f), p.Trim, new Vector3(0f, 0f, 0.95f), AlongZ);
+            Part(spinner, Cyl(0.22f, 0.09f), p.Frame, new Vector3(0f, 0f, 1.5f), AlongZ);
+            rig.Spinners = new[] { spinner };
+            rig.Muzzle = Group(pitch, "Muzzle", new Vector3(0f, 0f, 2.03f));
+        }
+
+        // Single long barrel with a muzzle brake, a top magazine and ammo boxes on the sides; recoils on every shot.
+        static void Autocannon(ModuleRig rig, CitadelPalette p)
+        {
+            Transform yaw = rig.Yaw, pitch = rig.Pitch;
+            Part(yaw, Cyl(0.5f, 0.15f), p.Frame, new Vector3(0f, 0.075f, 0f));
+            Part(yaw, Box(1.28f, 0.12f, 0.6f, 0.04f), p.Panel, new Vector3(0f, 0.21f, 0f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Part(yaw, Box(0.16f, 0.93f, 0.7f, 0.06f), p.Frame, new Vector3(s * 0.56f, 0.735f, 0.35f));
+                Part(yaw, Box(0.18f, 0.14f, 0.72f, 0.04f), p.Trim, new Vector3(s * 0.56f, 1.0f, 0.35f));
+                Part(yaw, Box(0.28f, 0.4f, 0.62f, 0.08f), p.Trim, new Vector3(s * 0.8f, 0.45f, 0.3f));
+                Part(yaw, Box(0.3f, 0.08f, 0.4f, 0.03f), p.Frame, new Vector3(s * 0.8f, 0.68f, 0.3f));
+            }
+
+            Part(pitch, Box(0.86f, 0.66f, 1.0f, 0.2f), p.Panel, Vector3.zero);
+            Part(pitch, Box(0.9f, 0.16f, 0.36f, 0.05f), p.Trim, new Vector3(0f, 0.04f, 0.2f));
+            Part(pitch, Box(0.46f, 0.28f, 0.56f, 0.08f), p.Frame, new Vector3(0f, 0.47f, -0.1f));
+            Part(pitch, Box(0.56f, 0.5f, 0.2f, 0.1f), p.Frame, new Vector3(0f, 0f, 0.6f));
+            for (int s = -1; s <= 1; s += 2)
+                Part(pitch, Cyl(0.14f, 0.1f), p.Frame, new Vector3(s * 0.69f, 0f, 0f), AlongX);
+
+            var barrel = Group(pitch, "Barrel", new Vector3(0f, 0f, 0.7f));
+            Part(barrel, Cyl(0.15f, 0.55f), p.Trim, new Vector3(0f, 0f, 0.27f), AlongZ);
+            Part(barrel, MeshFactory.Frustum(0.1f, 0.085f, 1.8f), p.Frame, new Vector3(0f, 0f, 1.15f), AlongZ);
+            Part(barrel, Cyl(0.12f, 0.08f), p.Trim, new Vector3(0f, 0f, 1.5f), AlongZ);
+            Part(barrel, Box(0.32f, 0.26f, 0.4f, 0.08f), p.Frame, new Vector3(0f, 0f, 2.18f));
+            rig.Barrel = barrel;
+            rig.BarrelRest = barrel.localPosition;
+            rig.Muzzle = Group(barrel, "Muzzle", new Vector3(0f, 0f, 2.4f));
+        }
+
+        // Armoured housing with a thick barrel and recoil cylinders above it: slow to turn and to lift,
+        // short dip, big recoil.
+        static void HeavyCannon(ModuleRig rig, CitadelPalette p)
+        {
+            Transform yaw = rig.Yaw, pitch = rig.Pitch;
+            Part(yaw, Cyl(0.72f, 0.16f), p.Frame, new Vector3(0f, 0.08f, 0f));
+            Part(yaw, Box(2.0f, 0.12f, 0.9f, 0.05f), p.Panel, new Vector3(0f, 0.22f, 0f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Part(yaw, Box(0.24f, 1.22f, 1.05f, 0.08f), p.Frame, new Vector3(s * 0.86f, 0.89f, 0.3f));
+                Part(yaw, Box(0.26f, 0.18f, 1.07f, 0.05f), p.Trim, new Vector3(s * 0.86f, 1.3f, 0.3f));
+            }
+
+            Part(pitch, Box(1.3f, 0.95f, 1.24f, 0.26f), p.Panel, Vector3.zero);
+            Part(pitch, Box(1.34f, 0.22f, 0.28f, 0.06f), p.Trim, new Vector3(0f, 0f, 0.3f));
+            Part(pitch, Box(1.34f, 0.22f, 0.28f, 0.06f), p.Trim, new Vector3(0f, 0f, -0.3f));
+            Part(pitch, Box(0.9f, 0.8f, 0.3f, 0.12f), p.Frame, new Vector3(0f, 0f, 0.76f));
+            Part(pitch, Box(0.42f, 0.18f, 0.5f, 0.08f), p.Frame, new Vector3(0.3f, 0.52f, -0.12f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Part(pitch, Cyl(0.26f, 0.14f), p.Frame, new Vector3(s * 1.05f, 0f, 0f), AlongX);
+                Part(pitch, Cyl(0.12f, 0.15f), p.Glow, new Vector3(s * 1.05f, 0f, 0f), AlongX);
+                Part(pitch, Cyl(0.085f, 1.15f), p.Panel, new Vector3(s * 0.16f, 0.44f, 1.45f), AlongZ);
+            }
+            Part(pitch, Box(0.52f, 0.22f, 0.14f, 0.05f), p.Frame, new Vector3(0f, 0.44f, 1.95f));
+
+            var barrel = Group(pitch, "Barrel", new Vector3(0f, 0f, 0.9f));
+            Part(barrel, Cyl(0.34f, 0.75f), p.Trim, new Vector3(0f, 0f, 0.37f), AlongZ);
+            Part(barrel, MeshFactory.Frustum(0.24f, 0.2f, 2.6f), p.Frame, new Vector3(0f, 0f, 1.4f), AlongZ);
+            Part(barrel, Cyl(0.26f, 0.12f), p.Trim, new Vector3(0f, 0f, 2.15f), AlongZ);
+            Part(barrel, Box(0.62f, 0.42f, 0.5f, 0.12f), p.Frame, new Vector3(0f, 0f, 2.8f));
+            rig.Barrel = barrel;
+            rig.BarrelRest = barrel.localPosition;
+            rig.Muzzle = Group(barrel, "Muzzle", new Vector3(0f, 0f, 3.07f));
+        }
+
+        // Ground floor of the core; origin at the ground.
+        public static GameObject CoreBase(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("CoreBase").transform;
+            t.SetParent(parent, false);
+            Part(t, Box(3.8f, 2.7f, 3.8f, 0.32f), p.Panel, new Vector3(0f, 1.5f, 0f));
+            Part(t, Box(3.95f, 0.4f, 3.95f, 0.12f), p.Frame, new Vector3(0f, 0.2f, 0f));
+            Part(t, Box(3.95f, 0.28f, 3.95f, 0.1f), p.Trim, new Vector3(0f, 2.86f, 0f));
+            FourCorners(t, Box(0.6f, 2.5f, 0.6f, 0.15f), p.Trim, 1.65f, 1.45f);
+            FourSides(t, Box(2.1f, 2.1f, 0.16f, 0.08f), p.Frame, new Vector3(0f, 1.25f, 1.9f));
+            FourSides(t, Box(1.6f, 1.7f, 0.1f, 0.05f), p.Glow, new Vector3(0f, 1.2f, 1.96f));
+            return t.gameObject;
+        }
+
+        // One storey of the core above the base; origin at its bottom.
+        public static GameObject CoreSegment(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("CoreSegment").transform;
+            t.SetParent(parent, false);
+            FourCorners(t, Box(0.75f, 2.9f, 0.75f, 0.2f), p.Panel, 1.45f, 1.5f);
+            Part(t, Box(3.6f, 0.35f, 3.6f, 0.12f), p.Frame, new Vector3(0f, 0.18f, 0f));
+            Part(t, Box(3.6f, 0.3f, 3.6f, 0.1f), p.Trim, new Vector3(0f, 2.85f, 0f));
+            Part(t, Cyl(0.55f, 2.6f), p.Frame, new Vector3(0f, 1.5f, 0f));
+            FourCorners(t, Cyl(0.26f, 2.4f), p.Glow, 0.72f, 1.5f);
+            FourSides(t, Box(2.0f, 0.22f, 0.22f, 0.08f), p.Trim, new Vector3(0f, 1.5f, 1.62f));
+            return t.gameObject;
+        }
+
+        // Top of the core; origin at the top of the highest storey.
+        public static GameObject Spire(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("Spire").transform;
+            t.SetParent(parent, false);
+            Part(t, MeshFactory.Frustum(1.7f, 1.2f, 0.9f), p.Panel, new Vector3(0f, 0.45f, 0f));
+            Part(t, Cyl(1.25f, 0.25f), p.Trim, new Vector3(0f, 1.0f, 0f));
+            Part(t, MeshFactory.Frustum(1.0f, 0.55f, 1.1f), p.Panel, new Vector3(0f, 1.65f, 0f));
+            Part(t, MeshFactory.Frustum(0.14f, 0.1f, 3.0f), p.Glow, new Vector3(0f, 3.6f, 0f));
+            Part(t, MeshFactory.Sphere(0.55f), p.Glow, new Vector3(0f, 5.2f, 0f));
+            for (int i = 0; i < 3; i++)
+            {
+                float a = i * Mathf.PI * 2f / 3f + 0.4f;
+                var at = new Vector3(Mathf.Cos(a) * 0.75f, 0f, Mathf.Sin(a) * 0.75f);
+                Part(t, MeshFactory.Frustum(0.06f, 0.04f, 2.6f), p.Frame, at + Vector3.up * 2.9f);
+                Part(t, MeshFactory.Sphere(0.18f), p.Glow, at + Vector3.up * 4.25f);
+            }
+            return t.gameObject;
+        }
+    }
+}

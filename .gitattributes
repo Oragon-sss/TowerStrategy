@@ -1,0 +1,28 @@
+* text=auto
+
+# Unity YAML assets: keep LF and never let git try to merge line endings inside them
+*.unity text eol=lf
+*.prefab text eol=lf
+*.asset text eol=lf
+*.mat text eol=lf
+*.meta text eol=lf
+*.controller text eol=lf
+*.anim text eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.webp binary
+*.tga binary
+*.psd binary
+*.fbx binary
+*.glb binary
+*.blend binary
+*.wav binary
+*.m4a binary
+*.ogg binary
+*.mp3 binary
+*.ttf binary
+*.otf binary
+*.exr binary
+*.hdr binary

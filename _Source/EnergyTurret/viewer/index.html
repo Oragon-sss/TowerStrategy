@@ -1,0 +1,1159 @@
+<title>Стенд энерго-турели</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Russo+One&display=swap">
+<style>
+/* Layout: one-screen test bench. The 3D range fills the left, an inspection console docks on the right;
+   on phones the range sits on top and the console scrolls underneath. Palette comes from the turret itself. */
+:root {
+  --bg: #E7DFD3;
+  --surface: #F5EFE6;
+  --surface-2: #EDE4D7;
+  --ink: #25222A;
+  --muted: #6B6470;
+  --line: #D3C7B7;
+  --accent: #C9651A;
+  --accent-ink: #8E440B;
+  --energy: #1877E0;
+  --energy-soft: rgba(24, 119, 224, .12);
+  --on-energy: #FFFFFF;
+  --stage: #2A2330;
+  --hud-bg: rgba(20, 17, 24, .62);
+  --hud-ink: #F1ECE6;
+  --hud-muted: #B9B0BF;
+  --hud-energy: #6CB8FF;
+  --hud-orange: #F29A4A;
+  --hud-warn: #FFC56B;
+  --font-display: "Russo One", "Arial Black", Impact, sans-serif;
+  --font-body: "Golos Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131216; --surface: #1C1A20; --surface-2: #24212A; --ink: #ECE6DF; --muted: #9B94A1; --line: #34303B;
+    --accent: #F08C3A; --accent-ink: #F6A764; --energy: #4AA6FF; --energy-soft: rgba(74, 166, 255, .15); --on-energy: #08111C;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131216; --surface: #1C1A20; --surface-2: #24212A; --ink: #ECE6DF; --muted: #9B94A1; --line: #34303B;
+  --accent: #F08C3A; --accent-ink: #F6A764; --energy: #4AA6FF; --energy-soft: rgba(74, 166, 255, .15); --on-energy: #08111C;
+  color-scheme: dark;
+}
+
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.45; }
+.app {
+  box-sizing: border-box; height: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px;
+  padding-block: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+/* ---------- stage ---------- */
+.stage { position: relative; min-width: 0; min-height: 0; border-radius: var(--radius); overflow: hidden; background: var(--stage); }
+.stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.part-label {
+  font: 600 11px/1.2 var(--font-body); color: var(--hud-ink); background: var(--hud-bg);
+  padding: 4px 8px; border-radius: 6px; border-left: 3px solid var(--hud-energy); white-space: nowrap;
+}
+.part-label small { display: block; font: 400 10px/1.2 var(--font-mono); color: var(--hud-muted); }
+.part-label.is-orange { border-left-color: var(--hud-orange); }
+.part-label.is-green { border-left-color: #7BD88F; }
+.part-label.is-grey { border-left-color: #9A939F; }
+
+.hud { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 6px; pointer-events: none;
+  background: var(--hud-bg); color: var(--hud-ink); border-radius: 10px; padding: 10px 12px; width: 236px;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.hud .row { display: grid; grid-template-columns: 74px 1fr 62px; align-items: center; gap: 8px; }
+.hud .k { font: 600 10px/1 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--hud-muted); }
+.hud .v { font: 600 12px/1 var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; }
+.meter { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); }
+.meter i { position: absolute; top: -2px; width: 3px; height: 10px; border-radius: 2px; background: var(--hud-energy); }
+.meter b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--hud-orange); }
+.meter .zero { position: absolute; top: -1px; bottom: -1px; width: 1px; background: rgba(255,255,255,.45); }
+.hud .tally { display: flex; justify-content: space-between; font: 400 11px/1 var(--font-mono); color: var(--hud-muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.hud .tally b { color: var(--hud-ink); font-weight: 600; }
+.status { justify-self: start; font: 600 11px/1 var(--font-body); padding: 5px 8px; border-radius: 99px; background: rgba(108,184,255,.18); color: var(--hud-energy); }
+.status.is-warn { background: rgba(255,197,107,.16); color: var(--hud-warn); }
+.status.is-fire { background: rgba(242,154,74,.2); color: var(--hud-orange); }
+
+.views { position: absolute; top: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: calc(100% - 24px); }
+.views button { font: 500 12px/1 var(--font-body); color: var(--hud-ink); background: var(--hud-bg); border: 1px solid rgba(255,255,255,.14);
+  padding: 7px 10px; border-radius: 8px; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.views button:hover { border-color: var(--hud-energy); }
+.views button[aria-pressed="true"] { border-color: var(--hud-energy); color: var(--hud-energy); }
+.stage-title { position: absolute; top: 12px; left: 12px; color: var(--hud-ink); pointer-events: none; }
+.stage-title b { display: block; font: 400 15px/1.1 var(--font-display); letter-spacing: .02em; }
+.stage-title span { font: 400 11px/1.3 var(--font-mono); color: var(--hud-muted); }
+
+.loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--stage); color: var(--hud-ink); text-align: center; }
+.loading p { margin: 8px 0 0; font: 400 12px/1.4 var(--font-mono); color: var(--hud-muted); }
+.loading .bar { width: 220px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; margin: 12px auto 0; }
+.loading .bar i { display: block; height: 100%; width: 0; background: var(--hud-energy); transition: width .2s; }
+
+/* ---------- console ---------- */
+.console { min-width: 0; min-height: 0; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  display: flex; flex-direction: column; }
+.console header { padding: 16px 18px 14px; border-bottom: 1px solid var(--line); }
+.console h1 { margin: 0; font: 400 22px/1.1 var(--font-display); letter-spacing: .01em; text-wrap: balance; }
+.console header p { margin: 6px 0 0; color: var(--muted); }
+.section { padding: 14px 18px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+.section:last-child { border-bottom: 0; }
+.section h2 { margin: 0; font: 600 11px/1 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.field { display: grid; gap: 6px; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.field-head label, .field-head span:first-child { font-weight: 500; }
+.field-head output { font: 600 12px/1 var(--font-mono); color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.hint { color: var(--muted); font-size: 12px; margin: 0; }
+
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 3px; }
+.seg button { font: 500 13px/1 var(--font-body); color: var(--ink); background: transparent; border: 0; border-radius: 6px; padding: 8px 6px; cursor: pointer; }
+.seg button:hover { background: var(--energy-soft); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent-ink); box-shadow: 0 1px 0 var(--line), inset 0 -2px 0 var(--accent); }
+.seg.is-big button { font: 400 14px/1 var(--font-display); padding: 11px 6px; letter-spacing: .02em; }
+
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.btn { font: 600 13px/1 var(--font-body); border-radius: 9px; padding: 11px 12px; cursor: pointer; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); }
+.btn:hover { border-color: var(--energy); }
+.btn.is-primary { background: var(--energy); border-color: var(--energy); color: var(--on-energy); }
+.btn.is-primary:hover { filter: brightness(1.08); }
+.btn[aria-pressed="true"] { border-color: var(--energy); color: var(--energy); }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stepper { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.stepper button { height: 36px; border: 0; background: var(--surface-2); color: var(--ink); font: 600 16px/1 var(--font-mono); cursor: pointer; }
+.stepper button:hover { background: var(--energy-soft); }
+.stepper output { text-align: center; font: 600 14px/1 var(--font-mono); }
+.check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+
+.parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.parts button { width: 100%; text-align: left; display: grid; grid-template-columns: 10px 1fr; gap: 4px 10px; align-items: start;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; cursor: pointer; color: var(--ink); font: inherit; }
+.parts button:hover, .parts button[aria-pressed="true"] { border-color: var(--accent); }
+.parts .dot { width: 10px; height: 10px; border-radius: 3px; margin-top: 4px; }
+.parts strong { font-weight: 600; }
+.parts strong code { font: 400 11px var(--font-mono); color: var(--muted); margin-left: 6px; }
+.parts span.desc { grid-column: 2; color: var(--muted); font-size: 12px; }
+
+dl.specs { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; }
+dl.specs dt { color: var(--muted); }
+dl.specs dd { margin: 0; text-align: right; font: 500 12px/1.45 var(--font-mono); font-variant-numeric: tabular-nums; }
+.note { color: var(--muted); font-size: 12px; margin: 0; }
+
+:focus-visible { outline: 2px solid var(--energy); outline-offset: 2px; }
+
+@media (max-width: 860px) {
+  html, body { height: auto; }
+  .app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62vh auto; }
+  .console { overflow: visible; }
+  .hud { width: 210px; padding: 8px 10px; }
+  .hud .row { grid-template-columns: 62px 1fr 56px; }
+  .stage-title { display: none; }
+}
+@media (max-width: 420px) {
+  .hud { left: 8px; bottom: 8px; width: calc(100% - 16px); box-sizing: border-box; }
+}
+</style>
+
+<div class="app">
+  <section class="stage" id="stage" aria-label="3D-модель турели">
+    <div class="stage-title"><b>ЭНЕРГО-ТУРЕЛЬ</b><span id="tri-count">Blender → glTF</span></div>
+    <div class="views" role="group" aria-label="Камера">
+      <button type="button" data-view="overview" aria-pressed="true">Обзор</button>
+      <button type="button" data-view="side">Сбоку</button>
+      <button type="button" data-view="barrel">Ствол</button>
+      <button type="button" data-view="game">Как в игре</button>
+    </div>
+    <div class="hud" aria-live="off">
+      <span class="status" id="status">Загрузка</span>
+      <div class="row"><span class="k">Поворот</span><div class="meter"><span class="zero" style="left:50%"></span><i id="m-yaw"></i></div><span class="v" id="v-yaw">0.0°</span></div>
+      <div class="row"><span class="k">Наклон</span><div class="meter"><span class="zero" id="pitch-zero"></span><i id="m-pitch"></i></div><span class="v" id="v-pitch">0.0°</span></div>
+      <div class="row"><span class="k">Откат</span><div class="meter"><b id="m-recoil"></b></div><span class="v" id="v-recoil">0 см</span></div>
+      <div class="row"><span class="k">Нагрев</span><div class="meter"><b id="m-heat"></b></div><span class="v" id="v-heat">0 %</span></div>
+      <div class="tally"><span>выстрелы <b id="t-shots">0</b></span><span>попадания <b id="t-hits">0</b></span><span>убито <b id="t-kills">0</b></span></div>
+    </div>
+    <div class="loading" id="loading">
+      <div>
+        <b style="font: 400 16px var(--font-display)">Загружаю модель</b>
+        <div class="bar"><i id="load-bar"></i></div>
+        <p id="load-text">турель и жук, ~7 МБ</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="console">
+    <header>
+      <h1>Энерго-турель</h1>
+      <p>Скорострельная турель из Blender. Платформа поворачивается, голова наклоняет ствол, при каждом выстреле ствол уходит в корпус.</p>
+    </header>
+
+    <div class="section">
+      <div class="seg is-big" role="group" aria-label="Режим">
+        <button type="button" id="mode-battle" data-mode="battle" aria-pressed="true">Бой</button>
+        <button type="button" id="mode-manual" data-mode="manual">Ручное</button>
+        <button type="button" id="mode-inspect" data-mode="inspect">Разбор</button>
+      </div>
+
+      <div id="panel-battle" class="section" style="padding:0;border:0">
+        <p class="hint">Жуки идут к колонне со всех сторон. Турель выбирает ближнего, берёт упреждение и стреляет самонаводящимися зарядами.</p>
+        <div class="field">
+          <div class="field-head"><span>Жуков на поле</span></div>
+          <div class="stepper">
+            <button type="button" id="bugs-minus" aria-label="Меньше жуков">−</button>
+            <output id="bugs-count">3</output>
+            <button type="button" id="bugs-plus" aria-label="Больше жуков">+</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Колонна под турелью</span><output id="range-out">29 м</output></div>
+          <div class="seg" role="group" aria-label="Высота колонны">
+            <button type="button" data-height="0">земля</button>
+            <button type="button" data-height="1" aria-pressed="true">3 м</button>
+            <button type="button" data-height="2">6 м</button>
+            <button type="button" data-height="3">9 м</button>
+          </div>
+          <p class="hint">Выше колонна — дальше бьёт (+3 м за уровень), но под самой колонной цель уходит ниже предела наклона.</p>
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="rate">Темп стрельбы</label><output id="rate-out">5 выстр/с</output></div>
+          <input type="range" id="rate" min="2" max="10" step="1" value="5">
+        </div>
+        <button type="button" class="btn" id="wave">Волна: +8 жуков</button>
+      </div>
+
+      <div id="panel-manual" class="section" style="padding:0;border:0" hidden>
+        <div class="field">
+          <div class="field-head"><label for="yaw">Поворот платформы</label><output id="yaw-out">0°</output></div>
+          <input type="range" id="yaw" min="-180" max="180" step="1" value="0">
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="pitch">Наклон головы</label><output id="pitch-out">0°</output></div>
+          <input type="range" id="pitch" min="-28" max="42" step="1" value="0">
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn is-primary" id="fire-one">Выстрел</button>
+          <button type="button" class="btn" id="fire-hold">Очередь (зажать)</button>
+        </div>
+        <p class="hint">Пробел — очередь, пока зажат. Заряды летят по оси ствола и задевают жуков на пути.</p>
+      </div>
+
+      <div id="panel-inspect" class="section" style="padding:0;border:0" hidden>
+        <label class="check"><input type="checkbox" id="explode" checked> Разнести части</label>
+        <ul class="parts" id="parts">
+          <li><button type="button" data-part="base"><span class="dot" style="background:#8E8893"></span><strong>Основание<code>Base</code></strong><span class="desc">Неподвижный постамент. Ставится на крышу колонны.</span></button></li>
+          <li><button type="button" data-part="yaw"><span class="dot" style="background:#4AA6FF"></span><strong>Платформа<code>Yaw</code></strong><span class="desc">Вращается вокруг вертикальной оси: 360°, 260°/с. Несёт пилон и оси головы.</span></button></li>
+          <li><button type="button" data-part="pitch"><span class="dot" style="background:#F08C3A"></span><strong>Голова<code>Pitch</code></strong><span class="desc">Наклоняется вокруг поперечной оси: от −28° до +42°, 150°/с.</span></button></li>
+          <li><button type="button" data-part="barrel"><span class="dot" style="background:#7BD88F"></span><strong>Ствол<code>Barrel</code></strong><span class="desc">Откат 22 см назад за 0,025 с, возврат за 0,12 с. Задняя часть всегда скрыта в голове.</span></button></li>
+          <li><button type="button" data-part="muzzle"><span class="dot" style="background:#BFE9FF"></span><strong>Дуло<code>Muzzle</code></strong><span class="desc">Точка вылета заряда. Направление выстрела совпадает с осью ствола.</span></button></li>
+        </ul>
+        <button type="button" class="btn is-primary" id="fire-inspect">Выстрел</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Стенд</h2>
+      <div class="field">
+        <div class="field-head"><span>Время</span><output id="time-out">1×</output></div>
+        <div class="seg" role="group" aria-label="Скорость времени">
+          <button type="button" data-time="1" aria-pressed="true">1×</button>
+          <button type="button" data-time="0.5">½×</button>
+          <button type="button" data-time="0.25">¼×</button>
+          <button type="button" data-time="0.1">⅒×</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="field-head"><span>Звук выстрела</span><output id="vol-out">60 %</output></div>
+        <div class="btn-row">
+          <button type="button" class="btn" id="sound" aria-pressed="false">Включить звук</button>
+          <input type="range" id="volume" min="0" max="100" step="5" value="60" aria-label="Громкость">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="gizmos"> Оси шарниров</label>
+    </div>
+
+    <div class="section">
+      <h2>Модель</h2>
+      <dl class="specs">
+        <dt>Треугольники</dt><dd id="spec-tris">28 860</dd>
+        <dt>Текстуры</dt><dd>2048² × 3</dd>
+        <dt>Подвижные узлы</dt><dd>платформа, голова, ствол</dd>
+        <dt>Высота / основание</dt><dd>2,8 м / ⌀ 2,4 м</dd>
+        <dt>Поворот</dt><dd>360°, 260°/с</dd>
+        <dt>Наклон</dt><dd>−28°…+42°, 150°/с</dd>
+        <dt>Откат ствола</dt><dd>22 см</dd>
+        <dt>Заряд</dt><dd>60 м/с, наводится</dd>
+        <dt>Урон</dt><dd>9 за попадание</dd>
+        <dt>Дальность</dt><dd>26 м + 3 м/уровень</dd>
+      </dl>
+      <p class="note">Текстуры запечены в Blender: цвет с затенением AO, металл и шероховатость, свечение. Урон, темп и дальность — стартовое предложение для баланса, в игре пока не утверждены.</p>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+// ------------------------------------------------------------------ tuning (same numbers the game will use)
+const P = {
+  yawSpeed: 260, pitchSpeed: 150, minPitch: -28, maxPitch: 42, aimTolerance: 5,
+  recoil: 0.22, kick: 0.025, recoilReturn: 0.12,
+  rate: 5, boltSpeed: 60, homing: 540, damage: 9,
+  rangeBase: 26, rangePerLevel: 3, levelHeight: 3, platformHeight: 0.38,
+  bugHp: 30, bugSpeed: 4.5, bugScale: 2, bugAim: 0.7, bugHitRadius: 0.95, stopRadius: 3.0,
+  glowBase: 9, glowFlash: 1.8, glowHeat: 1.2,
+};
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const deltaAngle = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+const moveTowards = (c, t, m) => Math.abs(t - c) <= m ? t : c + Math.sign(t - c) * m;
+const moveTowardsAngle = (c, t, m) => { const d = deltaAngle(c, t); return Math.abs(d) <= m ? t : c + Math.sign(d) * m; };
+const wrap180 = (a) => ((a % 360) + 540) % 360 - 180;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ------------------------------------------------------------------ renderer, scene, camera
+const stage = $('#stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.prepend(renderer.domElement);
+
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.className = 'labels';
+stage.insertBefore(labelRenderer.domElement, renderer.domElement.nextSibling);
+
+const scene = new THREE.Scene();
+scene.background = skyTexture();
+scene.fog = new THREE.Fog(0xC4876C, 55, 170);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 3;
+controls.maxDistance = 90;
+controls.maxPolarAngle = rad(87);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.45, 2.4);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+scene.add(new THREE.HemisphereLight(0xFFE2CC, 0x5C2F23, 0.85));
+const sun = new THREE.DirectionalLight(0xFFD9B4, 1.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 90 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+const rim = new THREE.DirectionalLight(0xA6C8FF, 0.6);
+rim.position.set(12, 9, -16);
+scene.add(rim);
+
+function skyTexture() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 512;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0, '#2C2943'); grd.addColorStop(0.42, '#6A4E66'); grd.addColorStop(0.72, '#B9785F'); grd.addColorStop(1, '#E6A57C');
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+function sandTexture() {
+  const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d');
+  g.fillStyle = '#A8553B'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 2600; i++) {
+    const l = Math.random();
+    g.fillStyle = l < 0.5 ? `rgba(70,28,18,${0.05 + Math.random() * 0.1})` : `rgba(235,160,120,${0.04 + Math.random() * 0.09})`;
+    const r = Math.random() < 0.95 ? rand(0.5, 1.6) : rand(2, 4);
+    g.beginPath(); g.arc(Math.random() * s, Math.random() * s, r, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(36, 36); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+function glowTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.25, 'rgba(255,255,255,.55)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, s, s);
+  const t = new THREE.CanvasTexture(c); return t;
+}
+const GLOW = glowTexture();
+
+// ------------------------------------------------------------------ world: ground, rocks, column
+const ground = new THREE.Mesh(new THREE.CircleGeometry(200, 96), new THREE.MeshStandardMaterial({ map: sandTexture(), roughness: 0.96 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+(function rocks() {
+  const mats = ['#8E4632', '#7A3C2C', '#A0573D'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  for (let i = 0; i < 16; i++) {
+    const a = rand(0, Math.PI * 2), r = rand(55, 120);
+    const cluster = new THREE.Group();
+    cluster.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    cluster.rotation.y = rand(0, Math.PI);
+    let y = 0, w = rand(7, 14), d = rand(5, 10);
+    const layers = 2 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < layers; k++) {
+      const h = rand(1.6, 3.4);
+      const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, 0.6), mats[k % 3]);
+      m.position.set(rand(-0.8, 0.8), y + h / 2, rand(-0.8, 0.8));
+      m.castShadow = m.receiveShadow = true;
+      cluster.add(m);
+      y += h * 0.92; w *= rand(0.62, 0.85); d *= rand(0.62, 0.85);
+    }
+    scene.add(cluster);
+  }
+})();
+
+const columnGroup = new THREE.Group();
+scene.add(columnGroup);
+const M_COL = {
+  panel: new THREE.MeshStandardMaterial({ color: 0xCFC8BD, roughness: 0.6 }),
+  trim: new THREE.MeshStandardMaterial({ color: 0xE07A26, roughness: 0.5 }),
+  frame: new THREE.MeshStandardMaterial({ color: 0x302F35, roughness: 0.5, metalness: 0.3 }),
+  glow: new THREE.MeshStandardMaterial({ color: 0x4AA6FF, emissive: 0x2A8CFF, emissiveIntensity: 9 }),
+};
+function colPart(geo, mat, x, y, z, ry = 0) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; columnGroup.add(m); return m;
+}
+let levels = 1;
+function buildColumn(n) {
+  levels = n;
+  columnGroup.clear();
+  for (let i = 0; i < n; i++) {
+    const y0 = i * P.levelHeight;
+    colPart(new RoundedBoxGeometry(3.7, 2.6, 3.7, 3, 0.3), M_COL.panel, 0, y0 + 1.45, 0);
+    colPart(new RoundedBoxGeometry(3.86, 0.36, 3.86, 2, 0.12), M_COL.frame, 0, y0 + 0.18, 0);
+    colPart(new RoundedBoxGeometry(3.88, 0.26, 3.88, 2, 0.1), M_COL.trim, 0, y0 + 2.86, 0);
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) colPart(new RoundedBoxGeometry(0.55, 2.3, 0.55, 2, 0.15), M_COL.trim, sx * 1.62, y0 + 1.5, sz * 1.62);
+    for (let s = 0; s < 4; s++) {
+      const a = s * Math.PI / 2, ox = Math.sin(a), oz = Math.cos(a);
+      colPart(new RoundedBoxGeometry(1.7, 1.1, 0.14, 2, 0.05), M_COL.frame, ox * 1.84, y0 + 1.2, oz * 1.84, a);
+      colPart(new RoundedBoxGeometry(1.3, 0.16, 0.1, 2, 0.04), M_COL.glow, ox * 1.87, y0 + 1.98, oz * 1.87, a);
+    }
+  }
+  const top = n * P.levelHeight;
+  colPart(new RoundedBoxGeometry(3.9, 0.3, 3.9, 2, 0.1), M_COL.frame, 0, top + 0.15, 0);
+  colPart(new RoundedBoxGeometry(3.4, 0.1, 3.4, 2, 0.04), M_COL.panel, 0, top + 0.33, 0);
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    colPart(new THREE.CylinderGeometry(0.13, 0.13, 0.7, 16), M_COL.trim, sx * 1.75, top + 0.65, sz * 1.75);
+    colPart(new THREE.SphereGeometry(0.15, 16, 12), M_COL.trim, sx * 1.75, top + 1.02, sz * 1.75);
+  }
+  for (let s = 0; s < 4; s++) {
+    const a = s * Math.PI / 2;
+    colPart(new RoundedBoxGeometry(3.3, 0.09, 0.09, 1, 0.04), M_COL.frame, Math.sin(a) * 1.75, top + 0.86, Math.cos(a) * 1.75, a);
+  }
+  if (turret) turret.position.y = top + P.platformHeight;
+  sun.target.position.set(0, top, 0);
+  sun.position.set(-16, top + 24, 13);
+  updateRangeRing();
+}
+
+const rangeRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 160), new THREE.MeshBasicMaterial({
+  color: new THREE.Color(0.35, 0.75, 1.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+rangeRing.rotation.x = -Math.PI / 2;
+rangeRing.position.y = 0.04;
+scene.add(rangeRing);
+const range = () => P.rangeBase + P.rangePerLevel * levels;
+function updateRangeRing() {
+  rangeRing.scale.setScalar(range());
+  $('#range-out').textContent = `бьёт на ${range()} м`;
+}
+
+// ------------------------------------------------------------------ turret + bug models
+let turret = null, N = null, bugTemplate = null, clips = {};
+const rest = {};
+const glowMats = [];
+const overlays = {};
+const labels = [];
+const gizmos = [];
+
+const loader = new GLTFLoader();
+const progress = { t: 0, b: 0 };
+function setProgress(key, k) {
+  progress[key] = Math.min(1, k);
+  $('#load-bar').style.width = ((progress.t * 0.55 + progress.b * 0.45) * 100).toFixed(0) + '%';
+}
+
+// Models ship as base64 text next to the page (the artifact host serves text, not .glb).
+async function loadModel(url, key, approxBytes) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const total = +res.headers.get('content-length') || approxBytes;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    setProgress(key, got / total);
+  }
+  const all = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const bin = atob(new TextDecoder().decode(all).trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return loader.parseAsync(bytes.buffer, '');
+}
+
+async function load() {
+  const [tg, bg] = await Promise.all([
+    loadModel('EnergyTurret.b64.txt', 't', 3.8e6),
+    loadModel('SmallBug.b64.txt', 'b', 3.2e6),
+  ]);
+  turret = tg.scene;
+  N = Object.fromEntries(['Base', 'Yaw', 'Pitch', 'Barrel', 'Muzzle', 'Yaw_Mesh', 'Pitch_Mesh', 'Barrel_Mesh']
+    .map((n) => [n, turret.getObjectByName(n)]));
+  let tris = 0;
+  turret.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    o.material.envMapIntensity = 0.55;
+    o.material.emissiveIntensity = P.glowBase;
+    tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
+  });
+  for (const m of [N.Pitch_Mesh, N.Barrel_Mesh]) { m.material = m.material.clone(); glowMats.push(m.material); }
+  $('#spec-tris').textContent = tris.toLocaleString('ru-RU');
+  $('#tri-count').textContent = `Blender → glTF · ${tris.toLocaleString('ru-RU')} треуг.`;
+  rest.yawY = N.Yaw.position.y;
+  rest.pitch = N.Pitch.position.clone();
+  rest.barrel = N.Barrel.position.clone();
+  scene.add(turret);
+
+  // part highlight overlays
+  const parts = { base: [N.Base], yaw: [N.Yaw_Mesh], pitch: [N.Pitch_Mesh], barrel: [N.Barrel_Mesh] };
+  for (const [key, meshes] of Object.entries(parts)) {
+    overlays[key] = meshes.map((m) => {
+      const o = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: 0xF08C3A, transparent: true, opacity: 0.0,
+        blending: THREE.AdditiveBlending, depthWrite: false }));
+      o.renderOrder = 2; m.add(o); return o;
+    });
+  }
+  const muzzleMark = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 2.5, 3.5), transparent: true, opacity: 0 }));
+  N.Muzzle.add(muzzleMark);
+  overlays.muzzle = [muzzleMark];
+
+  buildLabels();
+  buildGizmos();
+  buildMuzzleFx();
+
+  bugTemplate = bg.scene;
+  for (const c of bg.animations) clips[c.name] = c;
+  buildColumn(1);
+}
+
+// ------------------------------------------------------------------ labels and pivot gizmos (inspect mode)
+function label(text, sub, cls, parent, pos) {
+  const el = document.createElement('div');
+  el.className = 'part-label ' + cls;
+  el.innerHTML = `${text}<small>${sub}</small>`;
+  const o = new CSS2DObject(el);
+  o.position.copy(pos);
+  parent.add(o);
+  labels.push(o);
+  return o;
+}
+function buildLabels() {
+  label('Основание', 'Base · неподвижно', 'is-grey', turret, new THREE.Vector3(1.55, 0.35, 0.4));
+  label('Платформа', 'Yaw · поворот вокруг Y', '', N.Yaw, new THREE.Vector3(1.05, 0.2, -0.3));
+  label('Голова', 'Pitch · наклон вокруг X', 'is-orange', N.Pitch, new THREE.Vector3(1.05, 0.55, -0.4));
+  label('Ствол', 'Barrel · откат по −Z', 'is-green', N.Barrel, new THREE.Vector3(0, 0.5, 1.05));
+  label('Дуло', 'Muzzle · вылет заряда', '', N.Muzzle, new THREE.Vector3(0, 0.32, 0.25));
+  setLabels(false);
+}
+function setLabels(v) { for (const l of labels) l.visible = v; }
+
+function ring(radius, color, axis) {
+  const m = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.03, 8, 96), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+  if (axis === 'y') m.rotation.x = Math.PI / 2;
+  if (axis === 'x') m.rotation.y = Math.PI / 2;
+  return m;
+}
+function axisLine(len, color, axis) {
+  const g = new THREE.CylinderGeometry(0.02, 0.02, len, 8);
+  if (axis === 'x') g.rotateZ(Math.PI / 2);
+  if (axis === 'z') g.rotateX(Math.PI / 2);
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+}
+function buildGizmos() {
+  const blue = new THREE.Color(0.9, 2.2, 4.5), orange = new THREE.Color(4.0, 1.9, 0.5), green = new THREE.Color(1.1, 3.4, 1.3);
+  const gy = new THREE.Group(); gy.add(ring(1.05, blue, 'y'), axisLine(2.6, blue, 'y')); gy.children[1].position.y = 1.0; N.Yaw.add(gy);
+  const gp = new THREE.Group();
+  const rp = ring(0.3, orange, 'x'), rn = ring(0.3, orange, 'x');
+  rp.position.x = 0.93; rn.position.x = -0.93;
+  gp.add(rp, rn, axisLine(2.3, orange, 'x'));
+  N.Pitch.add(gp);
+  const gb = new THREE.Group();
+  const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0.36, 1.2), 0.7, green.getHex(), 0.16, 0.1);
+  gb.add(arrow, axisLine(2.4, green, 'z')); gb.children[1].position.z = 0.9; N.Barrel.add(gb);
+  gizmos.push(gy, gp, gb);
+  setGizmos(false);
+}
+function setGizmos(v) { for (const g of gizmos) g.visible = v; }
+
+// ------------------------------------------------------------------ effects: bolts, flashes, sparks
+const boltCoreGeo = new THREE.CapsuleGeometry(0.075, 0.95, 4, 12); boltCoreGeo.rotateX(Math.PI / 2);
+const boltCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 4.6, 8.0) });
+const streakMat = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(0.25, 0.85, 3.2) }, uAlpha: { value: 1 } },
+  vertexShader: `varying float vT; void main(){ vT = position.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform vec3 uColor; uniform float uAlpha; varying float vT;
+    void main(){ float a = smoothstep(-2.8, 0.2, vT); gl_FragColor = vec4(uColor * a * uAlpha, a * uAlpha); }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+});
+const streakGeo = new THREE.ConeGeometry(0.13, 3.0, 14, 1, true); streakGeo.rotateX(-Math.PI / 2); streakGeo.translate(0, 0, -1.3);
+
+const bolts = [], boltPool = [];
+function takeBolt() {
+  let g = boltPool.pop();
+  if (!g) {
+    g = new THREE.Group();
+    g.add(new THREE.Mesh(boltCoreGeo, boltCoreMat));
+    g.add(new THREE.Mesh(streakGeo, streakMat));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: new THREE.Color(0.3, 0.8, 2.6), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    halo.scale.setScalar(1.25);
+    g.add(halo);
+    scene.add(g);
+  }
+  g.visible = true;
+  return g;
+}
+
+const particles = [], particlePool = [];
+function particle(pos, color, size0, size1, life, vel = null, gravity = 0) {
+  let s = particlePool.pop();
+  if (!s) {
+    s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    scene.add(s);
+  }
+  s.visible = true;
+  s.position.copy(pos);
+  s.material.color.copy(color);
+  s.material.opacity = 1;
+  particles.push({ s, age: 0, life, size0, size1, vel: vel ? vel.clone() : null, gravity });
+}
+const C = {
+  flash: new THREE.Color(1.6, 3.2, 6.0), impact: new THREE.Color(0.35, 1.2, 4.0), impactCore: new THREE.Color(3, 4.5, 7),
+  spark: new THREE.Color(1.6, 3.0, 6.0), death: new THREE.Color(1.4, 0.35, 0.3), dust: new THREE.Color(0.9, 0.45, 0.3),
+};
+function impact(pos, onBug) {
+  particle(pos, C.impact, 0.25, onBug ? 1.9 : 1.3, 0.2);
+  particle(pos, C.impactCore, 0.2, 0.9, 0.09);
+  for (let i = 0; i < (onBug ? 7 : 5); i++) {
+    const v = new THREE.Vector3(rand(-1, 1), rand(0.2, 1.2), rand(-1, 1)).normalize().multiplyScalar(rand(5, 11));
+    particle(pos, C.spark, 0.16, 0.05, rand(0.18, 0.32), v, -22);
+  }
+}
+
+let muzzleFlash, muzzleCone, muzzleLight;
+function buildMuzzleFx() {
+  muzzleFlash = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: C.flash, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  muzzleFlash.position.set(0, 0, 0.12);
+  muzzleFlash.scale.setScalar(0.001);
+  muzzleCone = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.0, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), streakMat.clone());
+  muzzleCone.material.uniforms.uColor.value = new THREE.Color(0.6, 1.6, 4.5);
+  muzzleCone.material.fragmentShader = `uniform vec3 uColor; uniform float uAlpha; varying float vT;
+    void main(){ float a = 1.0 - smoothstep(0.0, 1.0, vT); gl_FragColor = vec4(uColor * a * uAlpha, a * uAlpha); }`;
+  muzzleLight = new THREE.PointLight(0x5AB4FF, 0, 9, 2);
+  muzzleLight.position.set(0, 0, 0.3);
+  N.Muzzle.add(muzzleFlash, muzzleCone, muzzleLight);
+}
+
+// ------------------------------------------------------------------ bugs
+const bugs = [];
+function spawnBug(angle, dist) {
+  const obj = SkeletonUtils.clone(bugTemplate);
+  obj.scale.setScalar(P.bugScale);
+  const mats = [];
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.frustumCulled = false;
+    o.material = o.material.clone(); o.material.emissive = new THREE.Color(1, 0.45, 0.35); o.material.emissiveIntensity = 0;
+    mats.push(o.material);
+  });
+  const mixer = new THREE.AnimationMixer(obj);
+  const walk = mixer.clipAction(clips.Walk);
+  walk.timeScale = 1.4; walk.play(); walk.time = Math.random() * clips.Walk.duration;
+  const bite = clips.Bite ? mixer.clipAction(clips.Bite) : null;
+  const pos = new THREE.Vector3(Math.sin(angle) * dist, 0, Math.cos(angle) * dist);
+  obj.position.copy(pos);
+  scene.add(obj);
+  const b = { obj, mats, mixer, walk, bite, pos, vel: new THREE.Vector3(), hp: P.bugHp, dead: false, deathT: 0, flash: 0, state: 'walk' };
+  b.aim = () => b.pos.clone().setY(P.bugAim);
+  bugs.push(b);
+  return b;
+}
+function killBug(b) {
+  b.dead = true;
+  stats.kills++;
+  const p = b.aim();
+  particle(p, C.death, 0.6, 3.2, 0.45);
+  particle(p, C.dust, 0.4, 2.4, 0.6);
+}
+function removeBug(b) {
+  scene.remove(b.obj);
+  for (const m of b.mats) m.dispose();
+  bugs.splice(bugs.indexOf(b), 1);
+}
+function clearBugs() { for (const b of [...bugs]) removeBug(b); target = null; }
+
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+function updateBugs(dt) {
+  for (const b of [...bugs]) {
+    if (b.dead) {
+      b.deathT += dt;
+      const k = Math.min(1, b.deathT / 0.45);
+      b.obj.scale.setScalar(P.bugScale * (1 - 0.7 * k));
+      b.obj.position.y = -0.6 * k;
+      if (k >= 1) removeBug(b);
+      continue;
+    }
+    const prev = tmpA.copy(b.pos);
+    const toC = tmpB.set(-b.pos.x, 0, -b.pos.z);
+    const dist = toC.length();
+    if (b.state === 'walk') {
+      if (dist > P.stopRadius) b.pos.addScaledVector(toC.normalize(), Math.min(P.bugSpeed * dt, dist - P.stopRadius));
+      else if (b.bite) { b.state = 'bite'; b.bite.reset().play(); b.walk.crossFadeTo(b.bite, 0.25, false); }
+    }
+    for (const o of bugs) {                       // keep bodies apart
+      if (o === b || o.dead) continue;
+      const dx = b.pos.x - o.pos.x, dz = b.pos.z - o.pos.z, d2 = dx * dx + dz * dz, min = 1.8;
+      if (d2 < min * min && d2 > 1e-6) { const d = Math.sqrt(d2), push = (min - d) * 0.5; b.pos.x += dx / d * push; b.pos.z += dz / d * push; }
+    }
+    if (Math.hypot(b.pos.x, b.pos.z) < P.stopRadius - 0.3) b.pos.copy(prev);
+    b.vel.copy(b.pos).sub(prev).divideScalar(Math.max(dt, 1e-4));
+    b.obj.position.copy(b.pos);
+    b.obj.rotation.y = Math.atan2(-b.pos.x, -b.pos.z);
+    b.flash = Math.max(0, b.flash - dt * 7);
+    for (const m of b.mats) m.emissiveIntensity = b.flash * 1.6;
+    b.mixer.update(dt);
+  }
+}
+
+// ------------------------------------------------------------------ turret rig (port of the planned TurretRig)
+const rig = { yaw: 0, pitch: 0, recoilT: 99, flash: 0, heat: 0, cooldown: 0.3, clampedLow: false, explode: 0 };
+const stats = { shots: 0, hits: 0, kills: 0 };
+let target = null, retarget = 0, mode = 'battle', status = 'Поиск цели';
+let timeScale = 1, wantBugs = 3, holdFire = false, spaceFire = false;
+
+function aimAt(point, dt) {
+  turret.updateMatrixWorld(true);
+  const local = turret.worldToLocal(point.clone());
+  const wantYaw = deg(Math.atan2(local.x - N.Yaw.position.x, local.z - N.Yaw.position.z));
+  rig.yaw = moveTowardsAngle(rig.yaw, wantYaw, P.yawSpeed * dt);
+  N.Yaw.rotation.y = rad(rig.yaw);
+  N.Yaw.updateMatrixWorld(true);
+  const q = N.Yaw.worldToLocal(point.clone()).sub(N.Pitch.position);
+  const horiz = Math.hypot(q.x, q.z), dist = Math.max(q.length(), 0.01);
+  const want = deg(Math.atan2(q.y, horiz)) - deg(Math.asin(clamp(rest.barrel.y / dist, -1, 1)));
+  const clamped = clamp(want, P.minPitch, P.maxPitch);
+  rig.clampedLow = want < P.minPitch - 0.5;
+  rig.pitch = moveTowards(rig.pitch, clamped, P.pitchSpeed * dt);
+  N.Pitch.rotation.x = -rad(rig.pitch);
+  return Math.abs(deltaAngle(rig.yaw, wantYaw)) < P.aimTolerance && Math.abs(rig.pitch - clamped) < P.aimTolerance;
+}
+
+function steerTo(yawDeg, pitchDeg, dt) {
+  rig.yaw = moveTowardsAngle(rig.yaw, yawDeg, P.yawSpeed * dt);
+  rig.pitch = moveTowards(rig.pitch, clamp(pitchDeg, P.minPitch, P.maxPitch), P.pitchSpeed * dt);
+  N.Yaw.rotation.y = rad(rig.yaw);
+  N.Pitch.rotation.x = -rad(rig.pitch);
+}
+
+function animateRig(dt) {
+  rig.recoilT += dt;
+  const t = rig.recoilT;
+  const k = t < P.kick ? t / P.kick : Math.pow(1 - Math.min(1, (t - P.kick) / P.recoilReturn), 2);
+  const offset = P.recoil * k;
+  rig.recoilOffset = offset;
+  rig.flash *= Math.exp(-dt / 0.05);
+  rig.heat = Math.max(0, rig.heat - dt * 0.35);
+  // exploded view offsets
+  const ex = rig.explode;
+  N.Yaw.position.y = rest.yawY + 0.9 * ex;
+  N.Pitch.position.y = rest.pitch.y + 0.7 * ex;
+  N.Barrel.position.z = rest.barrel.z + 0.95 * ex - offset;
+  const glow = P.glowBase * (1 + P.glowFlash * rig.flash + P.glowHeat * rig.heat);
+  for (const m of glowMats) m.emissiveIntensity = glow;
+  muzzleFlash.scale.setScalar(0.001 + 1.1 * rig.flash);
+  muzzleFlash.material.opacity = Math.min(1, rig.flash * 1.4);
+  muzzleCone.scale.set(1, 1, 0.001 + 1.2 * rig.flash);
+  muzzleCone.material.uniforms.uAlpha.value = rig.flash;
+  muzzleLight.intensity = 40 * rig.flash;
+}
+
+const muzzlePos = new THREE.Vector3(), muzzleDir = new THREE.Vector3();
+function fire(homingTarget) {
+  turret.updateMatrixWorld(true);
+  N.Muzzle.getWorldPosition(muzzlePos);
+  N.Muzzle.getWorldDirection(muzzleDir);
+  const g = takeBolt();
+  g.position.copy(muzzlePos);
+  const vel = muzzleDir.clone().multiplyScalar(P.boltSpeed);
+  g.lookAt(muzzlePos.clone().add(vel));
+  bolts.push({ g, pos: muzzlePos.clone(), vel, target: homingTarget, life: 1.8 });
+  rig.recoilT = 0;
+  rig.flash = 1;
+  rig.heat = Math.min(1, rig.heat + 0.09);
+  stats.shots++;
+  playShot();
+}
+
+const segA = new THREE.Vector3(), segB = new THREE.Vector3(), closest = new THREE.Vector3(), seg = new THREE.Line3();
+function updateBolts(dt) {
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i];
+    b.life -= dt;
+    if (b.target && !b.target.dead) {
+      const to = b.target.aim().sub(b.pos);
+      const speed = b.vel.length();
+      const dir = b.vel.clone().normalize();
+      const want = to.normalize();
+      const angle = dir.angleTo(want), maxTurn = rad(P.homing) * dt;
+      if (angle > 1e-4) dir.lerp(want, Math.min(1, maxTurn / angle)).normalize();
+      b.vel.copy(dir.multiplyScalar(speed));
+    }
+    segA.copy(b.pos);
+    b.pos.addScaledVector(b.vel, dt);
+    segB.copy(b.pos);
+    seg.set(segA, segB);
+    let hit = null, hitT = Infinity;
+    for (const bug of bugs) {
+      if (bug.dead) continue;
+      const c = bug.aim();
+      seg.closestPointToPoint(c, true, closest);
+      if (closest.distanceTo(c) < P.bugHitRadius) {
+        const tt = segA.distanceTo(closest);
+        if (tt < hitT) { hitT = tt; hit = bug; }
+      }
+    }
+    let done = false;
+    if (hit) {
+      seg.closestPointToPoint(hit.aim(), true, closest);
+      impact(closest, true);
+      hit.flash = 1;
+      hit.hp -= P.damage;
+      stats.hits++;
+      if (hit.hp <= 0) killBug(hit);
+      done = true;
+    } else if (b.pos.y <= 0.05) {
+      b.pos.y = 0.05; impact(b.pos, false); done = true;
+    } else if (b.life <= 0) {
+      particle(b.pos, C.impact, 0.2, 0.7, 0.12); done = true;
+    }
+    if (done) { b.g.visible = false; boltPool.push(b.g); bolts.splice(i, 1); continue; }
+    b.g.position.copy(b.pos);
+    b.g.lookAt(segA.copy(b.pos).add(b.vel));
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age += dt;
+    const t = p.age / p.life;
+    if (t >= 1) { p.s.visible = false; particlePool.push(p.s); particles.splice(i, 1); continue; }
+    if (p.vel) { p.vel.y += p.gravity * dt; p.s.position.addScaledVector(p.vel, dt); }
+    const e = 1 - (1 - t) * (1 - t);
+    p.s.scale.setScalar(p.size0 + (p.size1 - p.size0) * e);
+    p.s.material.opacity = 1 - t;
+  }
+}
+
+function pickTarget() {
+  const r = range();
+  let best = null, bestD = Infinity;
+  for (const b of bugs) {
+    if (b.dead) continue;
+    const d = Math.hypot(b.pos.x, b.pos.z);
+    if (d <= r && d < bestD) { bestD = d; best = b; }
+  }
+  return best;
+}
+
+let spawnTimer = 0;
+function update(dt, realDt) {
+  turret.updateMatrixWorld(true);
+  N.Muzzle.getWorldPosition(muzzlePos);
+  if (mode === 'battle') {
+    spawnTimer -= dt;
+    const alive = bugs.filter((b) => !b.dead).length;
+    if (alive < wantBugs && spawnTimer <= 0) { spawnBug(rand(0, Math.PI * 2), range() + rand(4, 12)); spawnTimer = 0.6; }
+    retarget -= dt;
+    if (!target || target.dead || retarget <= 0 || Math.hypot(target.pos.x, target.pos.z) > range()) { target = pickTarget(); retarget = 0.25; }
+    rig.cooldown -= dt;
+    if (target) {
+      const flight = muzzlePos.distanceTo(target.aim()) / P.boltSpeed;
+      const lead = target.aim().addScaledVector(target.vel, flight);
+      const aimed = aimAt(lead, dt);
+      status = rig.clampedLow ? 'Цель ниже предела наклона' : aimed ? 'Огонь' : 'Наведение';
+      if (aimed && rig.cooldown <= 0) { rig.cooldown = 1 / P.rate; fire(target); }
+    } else {
+      status = 'Поиск цели';
+      steerTo(rig.yaw + 25 * dt, 0, dt);
+    }
+  } else if (mode === 'manual') {
+    steerTo(+$('#yaw').value, +$('#pitch').value, dt);
+    rig.cooldown -= dt;
+    if ((holdFire || spaceFire) && rig.cooldown <= 0) { rig.cooldown = 1 / P.rate; fire(null); }
+    status = holdFire || spaceFire ? 'Огонь' : 'Ручное управление';
+  } else {
+    status = 'Разбор';
+    steerTo(-30, 6, realDt);                       // calm 3/4 pose facing the inspect camera
+  }
+  const wantExplode = mode === 'inspect' && $('#explode').checked ? 1 : 0;
+  rig.explode = moveTowards(rig.explode, wantExplode, realDt * 2.2);
+  animateRig(dt);
+  updateBugs(dt);
+  updateBolts(dt);
+  updateParticles(dt);
+}
+
+// ------------------------------------------------------------------ sound (Web Audio, starts from a click)
+let audio = null, master = null, sounds = [], soundOn = false, frameSounds = 0;
+async function enableSound() {
+  if (!audio) {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    master = audio.createGain();
+    master.gain.value = +$('#volume').value / 100;
+    master.connect(audio.destination);
+    sounds = await Promise.all([1, 2, 3, 4].map(async (i) => audio.decodeAudioData(await (await fetch(`shot_0${i}.wav`)).arrayBuffer())));
+  }
+  if (audio.state === 'suspended') await audio.resume();
+}
+function playShot() {
+  if (!soundOn || !sounds.length || frameSounds >= 2) return;
+  frameSounds++;
+  const src = audio.createBufferSource();
+  src.buffer = sounds[Math.floor(Math.random() * sounds.length)];
+  src.playbackRate.value = rand(0.95, 1.05) * (0.55 + 0.45 * timeScale);
+  const gain = audio.createGain();
+  gain.gain.value = clamp(14 / Math.max(1, camera.position.distanceTo(muzzlePos)), 0.3, 1);
+  src.connect(gain).connect(master);
+  src.start();
+}
+
+// ------------------------------------------------------------------ camera presets
+const VIEWS = {
+  overview: { pos: [8.6, 4.4, 10.4], target: [0, 1.1, 0.4] },
+  side: { pos: [10.5, 2.0, 0.6], target: [0, 1.4, 0.4] },
+  barrel: { pos: [3.2, 2.8, 3.9], target: [0, 2.0, 1.1] },
+  game: { pos: [24, 24, 30], target: [0, -2, 0] },
+  inspect: { pos: [7.4, 4.9, 9.0], target: [0, 2.6, 0.5] },
+};
+let camTween = null;
+function setView(name, instant = false) {
+  const v = VIEWS[name];
+  const base = turret ? turret.position.y : levels * P.levelHeight + P.platformHeight;
+  const fit = Math.max(1, 1.25 / Math.max(camera.aspect, 0.3));      // narrow viewports step back
+  const toTarget = new THREE.Vector3(...v.target).add(new THREE.Vector3(0, base, 0));
+  const toPos = new THREE.Vector3(...v.pos).sub(new THREE.Vector3(...v.target)).multiplyScalar(fit).add(toTarget);
+  if (name === 'game') toTarget.y = Math.max(1, toTarget.y);
+  for (const b of $$('.views button')) b.setAttribute('aria-pressed', String(b.dataset.view === name));
+  if (instant) { camera.position.copy(toPos); controls.target.copy(toTarget); controls.update(); return; }
+  camTween = { t: 0, fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos, toTarget };
+}
+function updateCamTween(realDt) {
+  if (!camTween) return;
+  camTween.t = Math.min(1, camTween.t + realDt / 0.7);
+  const e = camTween.t < 0.5 ? 2 * camTween.t * camTween.t : 1 - Math.pow(-2 * camTween.t + 2, 2) / 2;
+  camera.position.lerpVectors(camTween.fromPos, camTween.toPos, e);
+  controls.target.lerpVectors(camTween.fromTarget, camTween.toTarget, e);
+  if (camTween.t >= 1) camTween = null;
+}
+controls.addEventListener('start', () => { camTween = null; for (const b of $$('.views button')) b.setAttribute('aria-pressed', 'false'); });
+
+// ------------------------------------------------------------------ HUD
+const pitchSpan = P.maxPitch - P.minPitch;
+$('#pitch-zero').style.left = `${(-P.minPitch / pitchSpan) * 100}%`;
+let hudTimer = 0;
+function updateHud(realDt) {
+  hudTimer -= realDt;
+  if (hudTimer > 0) return;
+  hudTimer = 0.08;
+  const y = wrap180(rig.yaw);
+  $('#v-yaw').textContent = `${y >= 0 ? '+' : ''}${y.toFixed(1)}°`;
+  $('#m-yaw').style.left = `calc(${((y + 180) / 360) * 100}% - 1.5px)`;
+  $('#v-pitch').textContent = `${rig.pitch >= 0 ? '+' : ''}${rig.pitch.toFixed(1)}°`;
+  $('#m-pitch').style.left = `calc(${((rig.pitch - P.minPitch) / pitchSpan) * 100}% - 1.5px)`;
+  const rc = (rig.recoilOffset || 0) * 100;
+  $('#v-recoil').textContent = `${rc.toFixed(0)} см`;
+  $('#m-recoil').style.width = `${(rc / (P.recoil * 100)) * 100}%`;
+  $('#v-heat').textContent = `${Math.round(rig.heat * 100)} %`;
+  $('#m-heat').style.width = `${rig.heat * 100}%`;
+  $('#t-shots').textContent = stats.shots;
+  $('#t-hits').textContent = stats.hits;
+  $('#t-kills').textContent = stats.kills;
+  const st = $('#status');
+  st.textContent = status;
+  st.className = 'status' + (status.startsWith('Цель ниже') ? ' is-warn' : status === 'Огонь' ? ' is-fire' : '');
+}
+
+// ------------------------------------------------------------------ UI wiring
+function setMode(m) {
+  mode = m;
+  for (const b of $$('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+  $('#panel-battle').hidden = m !== 'battle';
+  $('#panel-manual').hidden = m !== 'manual';
+  $('#panel-inspect').hidden = m !== 'inspect';
+  rangeRing.visible = m === 'battle';
+  setLabels(m === 'inspect');
+  setGizmos(m === 'inspect' || $('#gizmos').checked);
+  if (m === 'inspect') { clearBugs(); highlight(null); setView('inspect'); }
+  if (m === 'manual') { $('#yaw').value = Math.round(wrap180(rig.yaw)); $('#pitch').value = Math.round(rig.pitch); syncOutputs(); target = null; }
+  holdFire = false;
+}
+for (const b of $$('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode));
+for (const b of $$('.views button')) b.addEventListener('click', () => setView(b.dataset.view));
+for (const b of $$('[data-height]')) b.addEventListener('click', () => {
+  for (const o of $$('[data-height]')) o.setAttribute('aria-pressed', String(o === b));
+  buildColumn(+b.dataset.height);
+  setView('overview');
+});
+for (const b of $$('[data-time]')) b.addEventListener('click', () => {
+  timeScale = +b.dataset.time;
+  for (const o of $$('[data-time]')) o.setAttribute('aria-pressed', String(o === b));
+  $('#time-out').textContent = b.textContent;
+});
+function setBugs(n) { wantBugs = clamp(n, 1, 8); $('#bugs-count').textContent = wantBugs; }
+$('#bugs-minus').addEventListener('click', () => setBugs(wantBugs - 1));
+$('#bugs-plus').addEventListener('click', () => setBugs(wantBugs + 1));
+$('#wave').addEventListener('click', () => { const a0 = rand(0, Math.PI * 2); for (let i = 0; i < 8; i++) spawnBug(a0 + rand(-0.5, 0.5), range() + rand(3, 14)); });
+function syncOutputs() {
+  $('#rate-out').textContent = `${$('#rate').value} выстр/с`;
+  $('#yaw-out').textContent = `${$('#yaw').value}°`;
+  $('#pitch-out').textContent = `${$('#pitch').value}°`;
+  $('#vol-out').textContent = `${$('#volume').value} %`;
+}
+$('#rate').addEventListener('input', () => { P.rate = +$('#rate').value; syncOutputs(); });
+$('#yaw').addEventListener('input', syncOutputs);
+$('#pitch').addEventListener('input', syncOutputs);
+$('#volume').addEventListener('input', () => { if (master) master.gain.value = +$('#volume').value / 100; syncOutputs(); });
+$('#sound').addEventListener('click', async () => {
+  const btn = $('#sound');
+  if (!soundOn) {
+    btn.textContent = 'Загружаю…';
+    try { await enableSound(); soundOn = true; btn.textContent = 'Звук включён'; }
+    catch (e) { btn.textContent = 'Звук недоступен'; return; }
+  } else { soundOn = false; btn.textContent = 'Включить звук'; }
+  btn.setAttribute('aria-pressed', String(soundOn));
+});
+$('#gizmos').addEventListener('change', () => setGizmos(mode === 'inspect' || $('#gizmos').checked));
+$('#fire-one').addEventListener('click', () => fire(null));
+$('#fire-inspect').addEventListener('click', () => fire(null));
+const hold = $('#fire-hold');
+hold.addEventListener('pointerdown', (e) => { holdFire = true; hold.setPointerCapture(e.pointerId); hold.setAttribute('aria-pressed', 'true'); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) hold.addEventListener(ev, () => { holdFire = false; hold.setAttribute('aria-pressed', 'false'); });
+window.addEventListener('keydown', (e) => { if (e.code === 'Space' && mode === 'manual' && e.target.tagName !== 'BUTTON') { spaceFire = true; e.preventDefault(); } });
+window.addEventListener('keyup', (e) => { if (e.code === 'Space') spaceFire = false; });
+
+let highlighted = null;
+function highlight(part) {
+  highlighted = part;
+  for (const b of $$('[data-part]')) b.setAttribute('aria-pressed', String(b.dataset.part === part));
+}
+for (const b of $$('[data-part]')) {
+  b.addEventListener('click', () => highlight(highlighted === b.dataset.part ? null : b.dataset.part));
+}
+function updateHighlight(realDt, now) {
+  const pulse = 0.22 + 0.12 * Math.sin(now * 0.006);
+  for (const [key, list] of Object.entries(overlays)) {
+    for (const o of list) {
+      const want = key === highlighted ? (key === 'muzzle' ? 1 : pulse) : 0;
+      o.material.opacity = moveTowards(o.material.opacity, want, realDt * 3);
+      o.visible = o.material.opacity > 0.001;
+      if (key === 'muzzle') o.scale.setScalar(1 + 0.3 * Math.sin(now * 0.01));
+    }
+  }
+}
+
+// ------------------------------------------------------------------ resize + loop
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  labelRenderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+let last = performance.now();
+function frame(now) {
+  const realDt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  frameSounds = 0;
+  if (turret) {
+    update(realDt * timeScale, realDt);
+    updateHighlight(realDt, now);
+    updateHud(realDt);
+  }
+  updateCamTween(realDt);
+  controls.update();
+  composer.render();
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// Inspection hook: lets a test drive the simulation without animation frames (e.g. in a background tab).
+window.__stand = {
+  rig, stats, bugs, P, get target() { return target; }, get mode() { return mode; },
+  view(name) { setView(name, true); },
+  step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { frameSounds = 0; update(dt * timeScale, dt); } composer.render(); labelRenderer.render(scene, camera); },
+};
+syncOutputs();
+setView('overview', true);
+requestAnimationFrame(frame);
+load().then(() => {
+  setView('overview', true);
+  for (let i = 0; i < wantBugs; i++) spawnBug(rand(0, Math.PI * 2), rand(10, range() + 6));
+  $('#loading').hidden = true;
+  status = 'Поиск цели';
+}).catch((e) => {
+  console.error(e);
+  $('#load-text').textContent = 'Не удалось загрузить модель. Обновите страницу.';
+});
+</script>
