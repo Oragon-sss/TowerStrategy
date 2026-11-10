@@ -69,6 +69,8 @@ namespace TowerStrategy.EditorTools
             Expect(west.Levels == 2 && At(f, 7.5f, 0.5f).GunBuilt && game.Jobs.Count == 0, "towers and guns finished", $"west tower {west.Levels} storeys");
             float gunY = game.GunRig(At(f, 7.5f, 0.5f)).Root.transform.position.y;
             Expect(Mathf.Abs(gunY - (Fortress.LevelHeight + CitadelParts.PlatformHeight)) < 0.01f, "a gun stands on the roof of a newly built tower", $"gun at {gunY:0.00} m");
+            Expect(Mathf.Approximately(game.Dressing.PavedRadius, f.TerritoryRadius) && game.Dressing.Pipes == 4,
+                "paving covers the territory, every finished tower has an energy pipe", $"paved {game.Dressing.PavedRadius} m, pipes {game.Dressing.Pipes}");
             Log(game, "built");
             Shot(shots, "01_fortress", 35f, 30f, 48f);
 
@@ -164,6 +166,7 @@ namespace TowerStrategy.EditorTools
             Expect(bay.Built && workshop.Built && game.Construction.Parallel == 3 && game.Construction.Speed > 1.2f && game.RepairDrones == 2,
                 "modules finished: three build slots, two repair drones", $"slots {game.Construction.Parallel}, speed x{game.Construction.Speed:0.00}");
             Shot(shots, "02_modules", 235f, 30f, 30f);
+            Expect(game.Dressing.Junctions == 2, "modules are joined to the keep", $"junctions {game.Dressing.Junctions}");
 
             game.Damage(tower, 300f);
             game.Damage(f.Keep, 400f);
@@ -205,6 +208,7 @@ namespace TowerStrategy.EditorTools
             Expect(game.Jobs.Count == 0 && walls == 88, "ring built: corner towers and walls between them", $"{walls} m of wall");
             Expect(float.IsFinite(game.Nav.Dist[C(40f), C(0.5f)]), "an enclosed keep is still reachable: through a wall", "");
             Shot(shots, "03_walls", 35f, 38f, 62f);
+            Shot(shots, "03b_walls_close", 215f, 22f, 34f, new Vector3(4f, 3f, 4f));
 
             // Every metre of the east wall's foot must be in sight of the north-east or south-east corner gun.
             var cover = game.Turrets.Cover;

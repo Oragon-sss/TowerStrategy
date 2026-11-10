@@ -13,6 +13,7 @@ namespace TowerStrategy.Citadel
         public Material Teal;
         public Material Hologram;
         public Material FxAdditive;
+        public Material Paving;
         public Material FxAlpha;
     }
 
@@ -249,6 +250,46 @@ namespace TowerStrategy.Citadel
             rig.Muzzle = Group(barrel, "Muzzle", new Vector3(0f, 0f, 3.07f));
         }
 
+        // A balcony belt round an upper keep storey; origin at the storey's bottom.
+        public static void KeepRing(Transform storey, CitadelPalette p)
+        {
+            Part(storey, Box(4.6f, 0.28f, 4.6f, 0.1f), p.Trim, new Vector3(0f, 2.9f, 0f));
+            FourSides(storey, Box(2.4f, 0.12f, 0.1f, 0.04f), p.Glow, new Vector3(0f, 2.9f, 2.32f));
+            FourCorners(storey, Box(0.3f, 0.5f, 0.3f, 0.08f), p.Frame, 2.15f, 3.2f);
+        }
+
+        // Heavy plinth and corner buttresses under a tower; `block` is the squeezed first storey, so the base
+        // undoes its scale to keep true proportions.
+        public static void TowerBase(Transform block, CitadelPalette p)
+        {
+            var t = Group(block, "Base", Vector3.zero);
+            t.localScale = new Vector3(1f / TowerScale, 1f, 1f / TowerScale);
+            Part(t, Box(3.3f, 0.5f, 3.3f, 0.14f), p.Frame, new Vector3(0f, 0.25f, 0f));
+            for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+            {
+                Part(t, Box(0.6f, 1.5f, 0.6f, 0.16f), p.Frame, new Vector3(sx * 1.32f, 0.75f, sz * 1.32f));
+                Part(t, Box(0.46f, 0.7f, 0.46f, 0.14f), p.Trim, new Vector3(sx * 1.3f, 1.7f, sz * 1.3f));
+            }
+        }
+
+        // What sits on top of a wall post: a lantern block on corners, ends and junctions, a small lamp on
+        // every fifth metre of a straight run.
+        public static void WallCap(Transform links, CitadelPalette p, bool big)
+        {
+            if (big)
+            {
+                Part(links, Box(1.2f, 0.5f, 1.2f, 0.12f), p.Frame, new Vector3(0f, 2.9f, 0f));
+                Part(links, Box(0.9f, 2.4f, 0.9f, 0.16f), p.Trim, new Vector3(0f, 1.4f, 0f));
+                Part(links, MeshFactory.Sphere(0.4f), p.Glow, new Vector3(0f, 3.3f, 0f));
+            }
+            else
+            {
+                Part(links, Box(0.3f, 0.5f, 0.3f, 0.08f), p.Frame, new Vector3(0f, 2.9f, 0f));
+                Part(links, MeshFactory.Sphere(0.22f), p.Glow, new Vector3(0f, 3.22f, 0f));
+            }
+        }
+
         // A tower storey and roof: the 4 m block art squeezed onto the 3 m tower footprint.
         public const float TowerScale = Fortress.TowerSize / 4f;
 
@@ -379,6 +420,15 @@ namespace TowerStrategy.Citadel
         {
             var t = new GameObject("Spire").transform;
             t.SetParent(parent, false);
+            Part(t, Box(4.7f, 0.3f, 4.7f, 0.12f), p.Frame, new Vector3(0f, 0.05f, 0f));
+            Part(t, MeshFactory.Torus(2.05f, 0.07f), p.Glow, new Vector3(0f, 0.24f, 0f));
+            FourCorners(t, Box(0.5f, 0.8f, 0.5f, 0.14f), p.Trim, 2.05f, 0.6f);
+            FourCorners(t, MeshFactory.Sphere(0.3f), p.Glow, 2.05f, 1.15f);
+            FourSides(t, Box(1.6f, 0.3f, 0.14f, 0.05f), p.Trim, new Vector3(0f, 0.35f, 2.28f));
+            var radar = Group(t, "Spin", new Vector3(1.25f, 0.2f, -1.25f));
+            Part(radar, Cyl(0.07f, 1.5f), p.Frame, new Vector3(0f, 0.75f, 0f));
+            Part(radar, MeshFactory.Frustum(0.2f, 0.85f, 0.26f), p.Panel, new Vector3(0f, 1.6f, 0.12f), Quaternion.Euler(62f, 0f, 0f));
+            Part(radar, MeshFactory.Sphere(0.2f), p.Trim, new Vector3(0f, 1.62f, 0.3f));
             Part(t, MeshFactory.Frustum(1.7f, 1.2f, 0.9f), p.Panel, new Vector3(0f, 0.45f, 0f));
             Part(t, Cyl(1.25f, 0.25f), p.Trim, new Vector3(0f, 1.0f, 0f));
             Part(t, MeshFactory.Frustum(1.0f, 0.55f, 1.1f), p.Panel, new Vector3(0f, 1.65f, 0f));

@@ -36,12 +36,14 @@ namespace TowerStrategy
         public IReadOnlyList<EnemyAgent> Enemies => enemies.Alive;
         public ModuleRig GunRig(Structure tower) => view.Gun(tower);
         public int RepairDrones => drones.RepairDrones;
+        public FortressDressing Dressing => dressing;
 
         FortressView view;
         ConstructionSystem construction;
         EnemySystem enemies;
         TurretSystem turrets;
         DroneSystem drones;
+        FortressDressing dressing;
         FxSystem fx;
         NavField nav;
         EnemyKind smallKind, heavyKind;
@@ -81,6 +83,7 @@ namespace TowerStrategy
             enemies.Killed += OnKilled;
             turrets = new TurretSystem(fxRoot, palette, fx, sounds);
             drones = new DroneSystem(Child("Drones"), palette, fx);
+            dressing = new FortressDressing(Child("Dressing"), palette);
 
             // The starting defence: one finished tower with a minigun west of the keep.
             var tower = Fortress.Add(StructureKind.Tower, Fortress.ToCell(-8f), Fortress.ToCell(-1f), Fortress.TowerSize, Fortress.TowerSize, 1);
@@ -124,6 +127,8 @@ namespace TowerStrategy
                 TickWaves(dt);
             }
             RefreshNav(dt);
+            dressing.Refresh(Fortress);
+            view.Tick(dt);
             enemies.Tick(dt, Fortress, nav, Damage, false);
             if (!GameOver && GunsEnabled)
                 turrets.Tick(dt, Fortress, enemies);

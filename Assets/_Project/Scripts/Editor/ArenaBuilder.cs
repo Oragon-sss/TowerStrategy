@@ -281,7 +281,7 @@ namespace TowerStrategy.EditorTools
                 float large = Mathf.PerlinNoise(ox + wx / 70f, oz + wz / 70f);
                 float medium = Mathf.PerlinNoise(ox + 300 + wx / 22f, oz + wz / 22f);
                 float small = Mathf.PerlinNoise(ox + 700 + wx / 8f, oz + wz / 8f);
-                float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(ClearRadius * 0.6f, ClearRadius * 1.6f, dist));
+                float calm = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(ClearRadius * 0.9f, ClearRadius * 1.7f, dist));
 
                 float patch = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 0.72f, large * 0.75f + medium * 0.25f)) * calm;
                 float clay = patch * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 0.75f, medium)) * 0.35f;
@@ -375,6 +375,7 @@ namespace TowerStrategy.EditorTools
             Set("palette.Hologram", SaveMaterial(new Material(FindShader("TowerStrategy/Hologram")) { name = "M_Hologram" }, CitadelMaterialsDir + "/M_Hologram.mat"));
             Set("palette.FxAdditive", FxMaterial("M_FxAdditive", true));
             Set("palette.FxAlpha", FxMaterial("M_FxAlpha", false));
+            Set("palette.Paving", CitadelLit("M_Paving", new Color(0.56f, 0.5f, 0.47f), 0.25f, 0f));
             Set("smallBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/SmallBug.prefab"));
             Set("heavyBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/HeavyBug.prefab"));
             AudioClip Clip(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{WeaponAudioDir}/SFX_{name}.wav");

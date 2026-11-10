@@ -24,6 +24,7 @@ namespace TowerStrategy.Citadel
         readonly CitadelPalette palette;
         readonly Fortress fortress;
         readonly Dictionary<Structure, Visual> visuals = new();
+        readonly List<Transform> spinners = new();
 
         public FortressView(Transform root, CitadelPalette palette, Fortress fortress)
         {
@@ -35,7 +36,16 @@ namespace TowerStrategy.Citadel
             for (int i = 0; i < keep.Levels; i++)
                 AddLevel(keep);
             v.Roof = CitadelParts.Spire(v.Root.transform, palette);
+            spinners.Add(v.Roof.transform.Find("Spin"));
             SetTop(keep, keep.Top);
+        }
+
+        // Small things that move on their own: the radar on the keep.
+        public void Tick(float dt)
+        {
+            foreach (var s in spinners)
+                if (s != null)
+                    s.Rotate(0f, 50f * dt, 0f, Space.Self);
         }
 
         Visual Create(Structure s)
@@ -60,6 +70,10 @@ namespace TowerStrategy.Citadel
             else
                 part = CitadelParts.TowerBlock(v.Root.transform, palette);
             part.transform.localPosition = Vector3.up * (n * Fortress.LevelHeight);
+            if (s.Kind == StructureKind.Keep && n >= 1)
+                CitadelParts.KeepRing(part.transform, palette);
+            else if (s.Kind == StructureKind.Tower && n == 0)
+                CitadelParts.TowerBase(part.transform, palette);
             v.Levels.Add(part);
             if (s.Kind == StructureKind.Tower && v.Roof == null)
             {
@@ -138,6 +152,8 @@ namespace TowerStrategy.Citadel
             for (int i = links.childCount - 1; i >= 0; i--)
                 Util.Destroy(links.GetChild(i).gameObject);
             var sample = post.GetComponentInChildren<Renderer>();
+            int linkCount = 0;
+            Vector2Int linkSum = Vector2Int.zero;
             foreach (var d in Around)
             {
                 var n = fortress.At(s.X + d.x, s.Z + d.y);
@@ -151,7 +167,15 @@ namespace TowerStrategy.Citadel
                         continue;
                 }
                 CitadelParts.WallLink(links, palette, new Vector3(d.x, 0f, d.y).normalized, diagonal ? 1.4142f : 1f);
+                linkCount++;
+                linkSum += d;
             }
+            // Two opposite links make a straight run; anything else is an end, a corner or a junction.
+            bool straight = linkCount == 2 && linkSum == Vector2Int.zero;
+            if (!straight)
+                CitadelParts.WallCap(links, palette, true);
+            else if ((s.X + s.Z) % 5 == 0)
+                CitadelParts.WallCap(links, palette, false);
             // New spans take the look the post currently has (hologram while it is being built).
             if (post.TryGetComponent(out HologramState state) && state.Active)
             {
