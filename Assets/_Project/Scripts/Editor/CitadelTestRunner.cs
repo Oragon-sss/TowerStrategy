@@ -75,6 +75,7 @@ namespace TowerStrategy.EditorTools
             Shot(shots, "01_fortress", 35f, 30f, 48f);
 
             CheckCover(game, west);
+            GradualWallTest(game);
             ModuleTest(game, west, shots);
             CrowdBenchmark(game, false);
             CrowdBenchmark(game, true);
@@ -149,6 +150,38 @@ namespace TowerStrategy.EditorTools
             turrets.SmartTargeting = true;
             turrets.WallsBlockShots = true;
             game.RepairKeep();
+        }
+
+        // A wall rises metre by metre, and drawing alongside something built does not add a second layer.
+        static void GradualWallTest(CitadelGame game)
+        {
+            var f = game.Fortress;
+            var from = new Vector2Int(C(-12.5f), C(-13.5f));
+            var to = new Vector2Int(C(1.5f), C(-13.5f));
+            Expect(game.TryBuildWall(from, to, out var msg), "a 15 m wall", msg);
+            Simulate(game, 3f);
+            int done = 0, total = 0;
+            foreach (var c in Fortress.WallLine(from, to))
+            {
+                total++;
+                if (f.At(c.x, c.y) is { Built: true })
+                    done++;
+            }
+            Expect(done > 2 && done < total - 2, "the wall rises metre by metre, not all at once", $"{done} of {total} m standing half-way");
+            Simulate(game, 5f);
+
+            // A stroke right beside it, then away from it: only the joining metres are added next to the old wall.
+            var beside = Fortress.WallLine(new Vector2Int(C(-12.5f), C(-12.5f)), new Vector2Int(C(-2.5f), C(-12.5f)));
+            beside.AddRange(Fortress.WallLine(new Vector2Int(C(-2.5f), C(-11.5f)), new Vector2Int(C(-2.5f), C(-9.5f))));
+            Expect(game.CanBuildWallPath(beside, out msg, out var kept), "a stroke alongside an existing wall", msg);
+            int second = 0;
+            foreach (var c in kept)
+                if (c.y == C(-12.5f))
+                    second++;
+            Expect(second <= 2, "no second layer beside an existing wall", $"{second} of 11 metres of the parallel run kept, {kept.Count} in all");
+
+            foreach (var c in Fortress.WallLine(from, to))
+                Expect(game.TryDemolish(f.At(c.x, c.y), out msg), "clear the test wall", msg);
         }
 
         // Keep modules: they must grow from the keep, the keep level limits their number, the workshop adds a
@@ -288,6 +321,23 @@ namespace TowerStrategy.EditorTools
         // The path field must not leak between them: the way in still costs breaking a wall.
         static void CheckDiagonalWalls()
         {
+            // A shaky freehand stroke stays one metre thick: no cell of it has more than two neighbours.
+            var shaky = new System.Collections.Generic.List<Vector2Int>();
+            foreach (var c in new[] { (0, 0), (1, 0), (1, 1), (2, 1), (2, 0), (3, 0), (3, 1), (4, 1), (4, 0), (5, 0), (4, 0), (5, 1), (6, 1), (6, 2), (7, 2), (7, 1), (8, 1) })
+                Fortress.ExtendStroke(shaky, new Vector2Int(c.Item1, c.Item2));
+            int thick = 0;
+            foreach (var c in shaky)
+            {
+                int near = 0;
+                foreach (var o in shaky)
+                    if (o != c && Mathf.Max(Mathf.Abs(o.x - c.x), Mathf.Abs(o.y - c.y)) <= 1)
+                        near++;
+                if (near > 2)
+                    thick++;
+            }
+            Expect(thick == 0 && shaky[0] == Vector2Int.zero && shaky[^1] == new Vector2Int(8, 1), "a shaky stroke is thinned to a single line of metres",
+                $"{shaky.Count} m kept of 17 drawn");
+
             // A wall at any angle has one cell per step and no gaps.
             var slanted = Fortress.WallLine(new Vector2Int(10, 10), new Vector2Int(22, 15));
             bool joined = slanted.Count == 13;

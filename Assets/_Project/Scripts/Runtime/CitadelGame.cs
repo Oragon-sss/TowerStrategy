@@ -256,6 +256,22 @@ namespace TowerStrategy
             foreach (var c in path)
                 if (seen.Add(c) && Fortress.At(c.x, c.y) == null)
                     cells.Add(c);
+            // No second layer: where the stroke runs alongside something already built, only the first and the
+            // last metre of that stretch are kept (they join the new wall to the old), the middle is dropped.
+            for (int i = 0; i < cells.Count; i++)
+            {
+                if (!Fortress.TouchesBuilt(cells[i]))
+                    continue;
+                int end = i;
+                while (end + 1 < cells.Count && Fortress.TouchesBuilt(cells[end + 1]))
+                    end++;
+                if (end - i >= 2)
+                {
+                    cells.RemoveRange(i + 1, end - i - 1);
+                    end = i + 1;
+                }
+                i = end;
+            }
             reason = null;
             if (cells.Count == 0)
                 reason = "Место занято";
@@ -416,6 +432,27 @@ namespace TowerStrategy
 
         void OnJobProgress(BuildJob job)
         {
+            if (job.Kind == JobKind.Wall)
+            {
+                // A wall rises metre by metre in the order it was drawn; every finished metre is real at once.
+                int n = job.Targets.Count;
+                for (int i = 0; i < n && i < job.Pieces.Count; i++)
+                {
+                    var target = job.Targets[i];
+                    var post = job.Pieces[i];
+                    if (target.Built || post == null)
+                        continue;
+                    float local = Mathf.Clamp01(job.Progress * n - i);
+                    if (local >= 1f)
+                    {
+                        Hologram.Restore(post);
+                        Fortress.Finish(target);
+                    }
+                    else
+                        Hologram.SetProgress(post, local, Hologram.BuildColor);
+                }
+                return;
+            }
             float top = job.StartTop + job.Progress * Fortress.LevelHeight;
             if (job.Kind == JobKind.Tower || job.Kind == JobKind.TowerLevel || job.Kind == JobKind.Keep)
                 view.SetTop(job.Target, top);   // the roof (and a gun on it) rides up on the rising storey

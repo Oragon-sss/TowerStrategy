@@ -212,6 +212,32 @@ namespace TowerStrategy.Citadel
             Version++;
         }
 
+        // Adds a cell to a freehand stroke and keeps the stroke one metre thick: if the new cell touches a cell
+        // drawn a few steps earlier, everything in between was a wobble of the hand (or a step back) and is
+        // dropped, so the wall never doubles up into a second layer.
+        public static void ExtendStroke(List<Vector2Int> path, Vector2Int cell)
+        {
+            for (int k = Mathf.Max(0, path.Count - 10); k < path.Count - 1; k++)
+            {
+                if (Mathf.Max(Mathf.Abs(path[k].x - cell.x), Mathf.Abs(path[k].y - cell.y)) > 1)
+                    continue;
+                path.RemoveRange(k + 1, path.Count - k - 1);
+                break;
+            }
+            if (path.Count == 0 || path[^1] != cell)
+                path.Add(cell);
+        }
+
+        // Is anything already built on one of the eight cells around this one?
+        public bool TouchesBuilt(Vector2Int c)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+                if ((dx != 0 || dz != 0) && At(c.x + dx, c.y + dz) != null)
+                    return true;
+            return false;
+        }
+
         // Cells of a straight wall from a to b at any angle: one cell per step along the longer axis, so
         // neighbouring cells always touch by a side or a corner and the wall has no gaps.
         public static List<Vector2Int> WallLine(Vector2Int a, Vector2Int b)

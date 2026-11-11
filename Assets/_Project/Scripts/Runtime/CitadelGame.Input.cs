@@ -168,7 +168,7 @@ namespace TowerStrategy
             {
                 var step = Fortress.WallLine(last, hoverCell);
                 for (int i = 1; i < step.Count; i++)
-                    wallPath.Add(step[i]);
+                    Fortress.ExtendStroke(wallPath, step[i]);
             }
         }
 
@@ -246,6 +246,7 @@ namespace TowerStrategy
                     if (i == wallGhosts.Count)
                     {
                         var post = CitadelParts.WallPost(runtimeRoot, palette);
+                        CitadelParts.WallPillar(post.transform.Find("Body"), palette, false);
                         post.name = "Ghost_Wall";
                         Hologram.Apply(post, palette.Hologram);
                         wallGhosts.Add(post);

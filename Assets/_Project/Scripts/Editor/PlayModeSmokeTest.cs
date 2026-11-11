@@ -20,6 +20,7 @@ namespace TowerStrategy.EditorTools
         static int step;
         static float stepTime;
         static int wallsExpected;
+        static bool sawPartial;
 
         public static void RunFromCommandLine()
         {
@@ -37,6 +38,7 @@ namespace TowerStrategy.EditorTools
                 return;
             started = EditorApplication.timeSinceStartup;
             step = 0;
+            sawPartial = false;
             errors.Clear();
             Application.logMessageReceived -= OnLog;
             Application.logMessageReceived += OnLog;
@@ -77,8 +79,17 @@ namespace TowerStrategy.EditorTools
                     Next();
                     break;
                 case 1:
+                    if (!sawPartial)
+                    {
+                        int standing = 0;
+                        foreach (var w in f.Structures)
+                            if (w.Kind == StructureKind.Wall && w.Built)
+                                standing++;
+                        sawPartial = standing > 0 && standing < wallsExpected;
+                    }
                     if (game.Jobs.Count > 0 && Time.time - stepTime < 60f)
                         break;
+                    Check(sawPartial, "the wall never stood partly built: it should rise metre by metre");
                     int built = 0;
                     foreach (var s in f.Structures)
                         if (s.Kind == StructureKind.Wall && s.Built)

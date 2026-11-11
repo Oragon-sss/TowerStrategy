@@ -141,55 +141,61 @@ namespace TowerStrategy.Citadel
             return post;
         }
 
-        // Rebuilds the spans from a wall post to whatever stands next to it. Call for a wall and its
+        // Rebuilds what one metre of wall looks like from what stands next to it. Call for a wall and its
         // neighbours whenever something is built or removed beside them.
+        //  - spans run towards every neighbour, so a run of wall is one continuous slab;
+        //  - a pillar with a lantern stands only where it means something: at an end, a sharp corner or a junction;
+        //  - a long straight run gets an orange pilaster every fourth metre, and the plain metres between vary
+        //    (light slit, dark plate, orange band, teeth on top).
         public void RefreshWallLinks(Structure s)
         {
             if (s.Kind != StructureKind.Wall || !visuals.TryGetValue(s, out var v) || v.Levels.Count == 0)
                 return;
             var post = v.Levels[0];
-            var links = post.transform.Find("Links");
-            // Detach before destroying: in play mode Destroy waits for the end of the frame, and a hologram
-            // re-applied below must not pick the old spans up again.
-            for (int i = links.childCount - 1; i >= 0; i--)
+            bool hologram = post.TryGetComponent(out HologramState state) && state.Active;
+            if (hologram)
+                Hologram.Restore(post);
+            // Detach before destroying: in play mode Destroy waits for the end of the frame, and the hologram
+            // re-applied below must not pick the old parts up again.
+            var body = post.transform.Find("Body");
+            for (int i = body.childCount - 1; i >= 0; i--)
             {
-                var old = links.GetChild(i);
+                var old = body.GetChild(i);
                 old.SetParent(null, false);
                 Util.Destroy(old.gameObject);
             }
-            var sample = post.GetComponentInChildren<Renderer>();
-            int linkCount = 0;
-            Vector2Int linkSum = Vector2Int.zero;
+
+            var links = new List<Vector2Int>();
             foreach (var d in Around)
             {
                 var n = fortress.At(s.X + d.x, s.Z + d.y);
                 if (n == null || n == s)
                     continue;
-                bool diagonal = d.x != 0 && d.y != 0;
-                if (diagonal)
-                {
-                    // only wall to wall, and not where a straight neighbour already closes the corner
-                    if (n.Kind != StructureKind.Wall || IsWall(s.X + d.x, s.Z) || IsWall(s.X, s.Z + d.y))
-                        continue;
-                }
-                CitadelParts.WallLink(links, palette, new Vector3(d.x, 0f, d.y).normalized, diagonal ? 1.4142f : 1f);
-                linkCount++;
-                linkSum += d;
+                // diagonally only wall to wall, and not where a straight neighbour already closes the corner
+                if (d.x != 0 && d.y != 0 && (n.Kind != StructureKind.Wall || IsWall(s.X + d.x, s.Z) || IsWall(s.X, s.Z + d.y)))
+                    continue;
+                links.Add(d);
             }
-            // Two opposite links make a straight run; anything else is an end, a corner or a junction.
-            bool straight = linkCount == 2 && linkSum == Vector2Int.zero;
-            if (!straight)
-                CitadelParts.WallCap(links, palette, true);
-            else if ((s.X + s.Z) % 5 == 0)
-                CitadelParts.WallCap(links, palette, false);
-            // New spans take the look the post currently has (hologram while it is being built).
-            if (post.TryGetComponent(out HologramState state) && state.Active)
-            {
-                var hologram = sample.sharedMaterial;
-                Hologram.Restore(post);
-                Hologram.Apply(post, hologram);
-            }
+
+            // Two spans that continue each other (straight or a gentle 135-degree bend) make plain wall.
+            float turn = links.Count == 2 ? Vector2.Dot(((Vector2)links[0]).normalized, ((Vector2)links[1]).normalized) : 1f;
+            bool pillar = links.Count != 2 || turn > -0.5f;
+            int along = Mod(links.Count > 0 && links[0].x != 0 ? s.X : s.Z, 4);
+            bool pilaster = !pillar && turn < -0.99f && along == 0;
+            int style = pillar || pilaster ? 0 : (s.X * 7 + s.Z * 13) & 3;
+            foreach (var d in links)
+                CitadelParts.WallSpan(body, palette, new Vector3(d.x, 0f, d.y).normalized, d.x != 0 && d.y != 0 ? 1.4142f : 1f, style, !pillar && !pilaster && along == 2);
+            if (pillar)
+                CitadelParts.WallPillar(body, palette, true);
+            else if (pilaster)
+                CitadelParts.WallPillar(body, palette, false);
+            else
+                CitadelParts.WallJoint(body, palette);
+            if (hologram)
+                Hologram.Apply(post, palette.Hologram);
         }
+
+        static int Mod(int a, int m) => ((a % m) + m) % m;
 
         bool IsWall(int x, int z) => fortress.At(x, z) is { Kind: StructureKind.Wall };
 

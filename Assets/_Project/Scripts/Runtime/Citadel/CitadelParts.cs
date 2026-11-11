@@ -272,23 +272,6 @@ namespace TowerStrategy.Citadel
             }
         }
 
-        // What sits on top of a wall post: a lantern block on corners, ends and junctions, a small lamp on
-        // every fifth metre of a straight run.
-        public static void WallCap(Transform links, CitadelPalette p, bool big)
-        {
-            if (big)
-            {
-                Part(links, Box(1.2f, 0.5f, 1.2f, 0.12f), p.Frame, new Vector3(0f, 2.9f, 0f));
-                Part(links, Box(0.9f, 2.4f, 0.9f, 0.16f), p.Trim, new Vector3(0f, 1.4f, 0f));
-                Part(links, MeshFactory.Sphere(0.4f), p.Glow, new Vector3(0f, 3.3f, 0f));
-            }
-            else
-            {
-                Part(links, Box(0.3f, 0.5f, 0.3f, 0.08f), p.Frame, new Vector3(0f, 2.9f, 0f));
-                Part(links, MeshFactory.Sphere(0.22f), p.Glow, new Vector3(0f, 3.22f, 0f));
-            }
-        }
-
         // A tower storey and roof: the 4 m block art squeezed onto the 3 m tower footprint.
         public const float TowerScale = Fortress.TowerSize / 4f;
 
@@ -306,33 +289,65 @@ namespace TowerStrategy.Citadel
             return platform;
         }
 
-        // One metre of wall: a post in the middle of its cell; origin at the ground.
-        // Links to the neighbours are added separately (WallLink) because they depend on what stands around.
+        // One metre of wall; origin at the ground in the middle of its cell. The root only carries a "Body"
+        // group: what the metre looks like depends on what stands around it, so FortressView fills the body in
+        // from spans, a joint or a pillar.
         public static GameObject WallPost(Transform parent, CitadelPalette p)
         {
             var t = new GameObject("Wall").transform;
             t.SetParent(parent, false);
-            Part(t, Box(1.02f, 0.3f, 1.02f, 0.08f), p.Frame, new Vector3(0f, 0.15f, 0f));
-            Part(t, Box(0.86f, 2.2f, 0.86f, 0.14f), p.Panel, new Vector3(0f, 1.35f, 0f));
-            Part(t, Box(1.0f, 0.24f, 1.0f, 0.08f), p.Trim, new Vector3(0f, 2.55f, 0f));
-            Group(t, "Links", Vector3.zero);
+            Group(t, "Body", Vector3.zero);
             return t.gameObject;
         }
 
-        // Half a wall span from a post towards a neighbour `length` metres away; two halves meet in the middle.
-        public static void WallLink(Transform links, CitadelPalette p, Vector3 direction, float length)
+        // Half a wall slab, from the middle of the cell to its edge towards a neighbour `length` metres away.
+        // The two halves of a metre and the halves of its neighbours meet flush, so a run of wall reads as one
+        // long slab. `style` varies the face (0 plain, 1 light slit, 2 dark plate, 3 orange band); `merlon`
+        // adds a tooth on top.
+        public static void WallSpan(Transform body, CitadelPalette p, Vector3 direction, float length, int style, bool merlon)
         {
             var rot = Quaternion.LookRotation(direction);
-            float half = length * 0.5f;
-            Vector3 mid = direction * (half * 0.5f + 0.2f);
-            float span = half - 0.4f + 0.02f;
-            if (span <= 0.02f)
-                span = 0.12f;
-            Part(links, Box(0.62f, 2.1f, span + 0.4f, 0.06f), p.Panel, mid + Vector3.up * 1.3f, rot);
-            Part(links, Box(0.74f, 0.26f, span + 0.4f, 0.06f), p.Frame, mid + Vector3.up * 0.13f, rot);
-            Part(links, Box(0.78f, 0.14f, span + 0.4f, 0.05f), p.Frame, mid + Vector3.up * 2.42f, rot);
-            Part(links, Box(0.16f, 0.5f, 0.1f, 0.04f), p.Glow, direction * half * 0.5f + rot * new Vector3(0.33f, 1.5f, 0f), rot);
-            Part(links, Box(0.16f, 0.5f, 0.1f, 0.04f), p.Glow, direction * half * 0.5f + rot * new Vector3(-0.33f, 1.5f, 0f), rot);
+            float half = length * 0.5f + 0.01f;
+            Vector3 mid = direction * (half * 0.5f);
+            Part(body, Box(0.6f, 2.1f, half, 0.03f), p.Panel, mid + Vector3.up * 1.3f, rot);
+            Part(body, Box(0.76f, 0.3f, half, 0.05f), p.Frame, mid + Vector3.up * 0.15f, rot);
+            Part(body, Box(0.8f, 0.16f, half, 0.05f), p.Frame, mid + Vector3.up * 2.43f, rot);
+            switch (style)
+            {
+                case 1: Part(body, Box(0.66f, 0.55f, 0.1f, 0.03f), p.Glow, mid + Vector3.up * 1.5f, rot); break;
+                case 2: Part(body, Box(0.68f, 1.2f, half * 0.72f, 0.04f), p.Frame, mid + Vector3.up * 1.25f, rot); break;
+                case 3: Part(body, Box(0.66f, 0.22f, half, 0.04f), p.Trim, mid + Vector3.up * 1.95f, rot); break;
+            }
+            if (merlon)
+                Part(body, Box(0.5f, 0.34f, half * 0.62f, 0.06f), p.Trim, mid + Vector3.up * 2.66f, rot);
+        }
+
+        // Round filler in the middle of a metre whose two spans meet at an angle.
+        public static void WallJoint(Transform body, CitadelPalette p)
+        {
+            Part(body, Cyl(0.3f, 2.1f), p.Panel, new Vector3(0f, 1.3f, 0f));
+            Part(body, Cyl(0.38f, 0.3f), p.Frame, new Vector3(0f, 0.15f, 0f));
+            Part(body, Cyl(0.4f, 0.16f), p.Frame, new Vector3(0f, 2.43f, 0f));
+        }
+
+        // A pillar. Big: wall ends, sharp corners and junctions, with a lantern. Small: an orange pilaster with a
+        // lamp that breaks up a long straight run.
+        public static void WallPillar(Transform body, CitadelPalette p, bool big)
+        {
+            if (big)
+            {
+                Part(body, Box(1.04f, 0.34f, 1.04f, 0.1f), p.Frame, new Vector3(0f, 0.17f, 0f));
+                Part(body, Box(0.9f, 2.5f, 0.9f, 0.14f), p.Panel, new Vector3(0f, 1.45f, 0f));
+                Part(body, Box(0.94f, 0.3f, 0.94f, 0.1f), p.Trim, new Vector3(0f, 2.0f, 0f));
+                Part(body, Box(1.14f, 0.4f, 1.14f, 0.12f), p.Frame, new Vector3(0f, 2.85f, 0f));
+                Part(body, MeshFactory.Sphere(0.4f), p.Glow, new Vector3(0f, 3.25f, 0f));
+            }
+            else
+            {
+                Part(body, Box(0.86f, 2.6f, 0.86f, 0.12f), p.Trim, new Vector3(0f, 1.4f, 0f));
+                Part(body, Box(0.98f, 0.2f, 0.98f, 0.08f), p.Frame, new Vector3(0f, 2.76f, 0f));
+                Part(body, MeshFactory.Sphere(0.24f), p.Glow, new Vector3(0f, 3.0f, 0f));
+            }
         }
 
         // Keep modules: one-storey buildings that grow from the keep. Origin at the ground in the middle of the

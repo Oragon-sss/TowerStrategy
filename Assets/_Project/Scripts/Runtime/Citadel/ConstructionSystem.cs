@@ -60,7 +60,13 @@ namespace TowerStrategy.Citadel
             for (int i = Jobs.Count - 1; i >= 0; i--)
             {
                 var job = Jobs[i];
-                if (!job.Targets.Remove(s) || job.Targets.Count > 0)
+                int at = job.Targets.IndexOf(s);
+                if (at < 0)
+                    continue;
+                job.Targets.RemoveAt(at);
+                if (job.Kind == JobKind.Wall && at < job.Pieces.Count)
+                    job.Pieces.RemoveAt(at);   // a wall job has one piece per metre, in the same order
+                if (job.Targets.Count > 0)
                     continue;
                 Jobs.RemoveAt(i);
                 onCancel(job);
