@@ -32,7 +32,7 @@ namespace TowerStrategy.Citadel
                 Dist[x, z] = float.PositiveInfinity;
                 state[x, z] = 0;
                 cost[x, z] = 1f;
-                if (s == null)
+                if (s == null || !s.Built)   // a hologram is not in anybody's way
                     continue;
                 if (s.Kind != StructureKind.Keep)
                 {

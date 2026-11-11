@@ -93,10 +93,10 @@ namespace TowerStrategy.Enemies
 
                 // What is in the way? The structure it stands in (built over it), or the first one ahead.
                 Vector3 dir = nav.Direction(e.Position);
-                Structure blocker = fortress.At(e.Position);
+                Structure blocker = fortress.SolidAt(e.Position);
                 float reach = e.Kind.Radius * 0.5f + 0.6f;
                 for (float d = 0.5f; blocker == null && d <= reach; d += 0.5f)
-                    blocker = fortress.At(e.Position + dir * d);
+                    blocker = fortress.SolidAt(e.Position + dir * d);
                 if (blocker != null && blocker.Destroyed)
                     blocker = null;
 
@@ -120,7 +120,7 @@ namespace TowerStrategy.Enemies
                     e.Position += d / dist * Mathf.Min(push, 0.5f);
                 }
                 // Never get pushed into a structure.
-                if (fortress.At(e.Position) != null && fortress.At(before) == null)
+                if (fortress.SolidAt(e.Position) != null && fortress.SolidAt(before) == null)
                     e.Position = before;
 
                 e.Velocity = dt > 0f ? Vector3.Lerp(e.Velocity, (e.Position - before) / dt, 1f - Mathf.Exp(-10f * dt)) : Vector3.zero;

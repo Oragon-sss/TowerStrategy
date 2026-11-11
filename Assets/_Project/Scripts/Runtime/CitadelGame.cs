@@ -122,6 +122,7 @@ namespace TowerStrategy
             if (!GameOver)
             {
                 UpdateWorkshops();
+                UpdateBlockedJobs();
                 construction.Tick(dt, OnJobProgress, OnJobComplete);
                 drones.Tick(dt, Fortress, construction, view.Top, Repair);
                 TickWaves(dt);
@@ -297,6 +298,36 @@ namespace TowerStrategy
                 view.RefreshWallsAround(s);
             message = $"{job.Title}: строится";
             return true;
+        }
+
+        // A hologram cannot turn into a real structure while a bug stands in it: the job waits until the bug
+        // walks on or is killed. For a wall only the metre that is rising right now matters.
+        void UpdateBlockedJobs()
+        {
+            for (int i = 0; i < construction.Jobs.Count; i++)
+            {
+                var job = construction.Jobs[i];
+                var site = job.Kind == JobKind.Wall
+                    ? job.Targets[Mathf.Min(job.Targets.Count - 1, (int)(job.Progress * job.Targets.Count))]
+                    : job.Target;
+                job.Blocked = i < construction.Parallel && !site.Built && BugOn(site);
+            }
+        }
+
+        bool BugOn(Structure s)
+        {
+            float x0 = s.X - Fortress.Half, z0 = s.Z - Fortress.Half;
+            foreach (var e in enemies.Alive)
+            {
+                if (e.Dead)
+                    continue;
+                float dx = e.Position.x - Mathf.Clamp(e.Position.x, x0, x0 + s.SizeX);
+                float dz = e.Position.z - Mathf.Clamp(e.Position.z, z0, z0 + s.SizeZ);
+                float body = e.Kind.Radius * 0.6f;
+                if (dx * dx + dz * dz < body * body)
+                    return true;
+            }
+            return false;
         }
 
         // Every finished workshop adds a build slot and speeds all building up by a quarter.

@@ -13,6 +13,8 @@ namespace TowerStrategy.Citadel
         public ModuleType Gun;
         public float Duration, Elapsed;
         public float StartTop;
+        public bool Attended;   // its build drone is hovering over the site (DroneSystem)
+        public bool Blocked;    // a bug stands where the next part has to appear (CitadelGame)
         public readonly List<GameObject> Pieces = new();
         public float Progress => Mathf.Clamp01(Elapsed / Duration);
         public Structure Target => Targets[0];
@@ -78,7 +80,9 @@ namespace TowerStrategy.Citadel
             for (int i = 0; i < Math.Min(Parallel, Jobs.Count); i++)
             {
                 var job = Jobs[i];
-                job.Elapsed += dt * Speed;
+                // Nothing rises until the drone has arrived, and nothing appears on top of a bug.
+                if (job.Attended && !job.Blocked)
+                    job.Elapsed += dt * Speed;
                 onProgress(job);
                 if (job.Elapsed >= job.Duration)
                 {

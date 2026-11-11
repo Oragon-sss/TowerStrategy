@@ -82,6 +82,13 @@ namespace TowerStrategy.Citadel
 
         public Structure At(Vector3 world) => At(ToCell(world.x), ToCell(world.z));
 
+        // The finished structure standing here. A building site is only a hologram: bugs walk through it.
+        public Structure SolidAt(Vector3 world)
+        {
+            var s = At(world);
+            return s != null && s.Built ? s : null;
+        }
+
         public static float MaxHealth(StructureKind kind, int levels) => kind switch
         {
             StructureKind.Keep => 1500f + 500f * levels,

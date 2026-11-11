@@ -94,7 +94,10 @@ namespace TowerStrategy
             for (int i = 0; i < Jobs.Count && i < 5; i++)
             {
                 var j = Jobs[i];
-                string state = i < construction.Parallel ? $"{Mathf.RoundToInt(j.Progress * 100f)}%" : "в очереди";
+                string state = i >= construction.Parallel ? "в очереди"
+                    : j.Blocked ? $"{Mathf.RoundToInt(j.Progress * 100f)}%, мешает жук"
+                    : !j.Attended ? $"{Mathf.RoundToInt(j.Progress * 100f)}%, летит дрон"
+                    : $"{Mathf.RoundToInt(j.Progress * 100f)}%";
                 GUILayout.Label($"  {j.Title} — {state}", small);
             }
             if (Jobs.Count > 5)

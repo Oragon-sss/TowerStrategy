@@ -59,13 +59,13 @@ namespace TowerStrategy.EditorTools
             Tower(game, 7.5f, 0.5f);
             Tower(game, 0.5f, 8.5f);
             Tower(game, 0.5f, -8.5f);
-            Simulate(game, 15f);
+            FinishJobs(game);
             Expect(f.Keep.Levels == 3 && Mathf.Approximately(f.TerritoryRadius, 20f), "keep level 3 widens the territory", $"{f.TerritoryRadius} m");
             Gun(game, At(f, 7.5f, 0.5f), ModuleType.Autocannon);
             Gun(game, At(f, 0.5f, 8.5f), ModuleType.HeavyCannon);
             Gun(game, At(f, 0.5f, -8.5f), ModuleType.Minigun);
             Expect(game.TryBuildTower(C(-6.5f), C(0.5f), out msg), "second storey under the starting gun", msg);
-            Simulate(game, 14f);
+            FinishJobs(game);
             Expect(west.Levels == 2 && At(f, 7.5f, 0.5f).GunBuilt && game.Jobs.Count == 0, "towers and guns finished", $"west tower {west.Levels} storeys");
             float gunY = game.GunRig(At(f, 7.5f, 0.5f)).Root.transform.position.y;
             Expect(Mathf.Abs(gunY - (Fortress.LevelHeight + CitadelParts.PlatformHeight)) < 0.01f, "a gun stands on the roof of a newly built tower", $"gun at {gunY:0.00} m");
@@ -76,6 +76,7 @@ namespace TowerStrategy.EditorTools
 
             CheckCover(game, west);
             GradualWallTest(game);
+            BugInTheWayTest(game);
             ModuleTest(game, west, shots);
             CrowdBenchmark(game, false);
             CrowdBenchmark(game, true);
@@ -168,7 +169,7 @@ namespace TowerStrategy.EditorTools
                     done++;
             }
             Expect(done > 2 && done < total - 2, "the wall rises metre by metre, not all at once", $"{done} of {total} m standing half-way");
-            Simulate(game, 5f);
+            FinishJobs(game);
 
             // A stroke right beside it, then away from it: only the joining metres are added next to the old wall.
             var beside = Fortress.WallLine(new Vector2Int(C(-12.5f), C(-12.5f)), new Vector2Int(C(-2.5f), C(-12.5f)));
@@ -184,6 +185,36 @@ namespace TowerStrategy.EditorTools
                 Expect(game.TryDemolish(f.At(c.x, c.y), out msg), "clear the test wall", msg);
         }
 
+        // Building waits for its drone, and a hologram does not become real while a bug stands in it.
+        static void BugInTheWayTest(CitadelGame game)
+        {
+            var f = game.Fortress;
+            game.GunsEnabled = false;
+            game.SpawnSmall(3, 9f, 135f);   // from the south-east, where nothing is built
+            Simulate(game, 7f);
+            Expect(game.EnemyCount == 3 && game.Enemies[0].Attacking, "bugs reached the keep and stand gnawing at it", $"{game.EnemyCount} bugs");
+            Vector3 bug = game.Enemies[0].Position;
+            var spot = new Vector2Int(C(bug.x), C(bug.z));
+            Expect(game.TryBuildWall(spot, spot, out var msg), "a wall may be planned on top of a bug", msg);
+            var tower = f.At(bug);
+            Simulate(game, 12f);
+            Expect(!tower.Built && game.Jobs.Count == 1 && game.Jobs[0].Blocked && game.Enemies[0].Attacking,
+                "the wall does not rise while a bug stands in it, and the bug ignores the hologram", $"progress {game.Jobs[0].Progress:0.00}");
+            game.KillAllEnemies();
+            FinishJobs(game);
+            Expect(tower.Built, "the wall rises once the bug is gone", "");
+            game.GunsEnabled = true;
+            game.RepairKeep();
+            Expect(game.TryDemolish(tower, out msg), "clear the test wall metre", msg);
+
+            // The drone has to fly out first: a job far from the keep does not move in its first half second.
+            Expect(game.TryBuildTower(C(-14.5f), C(-10.5f), out msg), "a tower far from the keep", msg);
+            Simulate(game, 0.5f);
+            Expect(game.Jobs[0].Progress < 0.01f && !game.Jobs[0].Attended, "building waits for the drone to arrive", $"progress {game.Jobs[0].Progress:0.00}");
+            FinishJobs(game);
+            Expect(game.TryDemolish(f.At(new Vector3(-14.5f, 0f, -10.5f)), out msg), "clear the far tower", msg);
+        }
+
         // Keep modules: they must grow from the keep, the keep level limits their number, the workshop adds a
         // build slot, repair drones mend damage, and a destroyed module takes its function with it.
         static void ModuleTest(CitadelGame game, Structure tower, string shots)
@@ -193,7 +224,7 @@ namespace TowerStrategy.EditorTools
             Expect(game.TryBuildModule(StructureKind.RepairBay, C(4f), C(0f), false, out msg), "repair bay against the keep's east side", msg);
             Expect(game.TryBuildModule(StructureKind.Workshop, C(0f), C(4f), true, out msg), "workshop (turned) against the keep's north side", msg);
             Expect(!game.TryBuildModule(StructureKind.RepairBay, C(-4f), C(-4f), false, out msg), "keep level 3 carries two modules", msg);
-            Simulate(game, 18f);
+            FinishJobs(game);
             var bay = At(f, 4f, 0f);
             var workshop = At(f, 0f, 4f);
             Expect(bay.Built && workshop.Built && game.Construction.Parallel == 3 && game.Construction.Speed > 1.2f && game.RepairDrones == 2,
@@ -229,7 +260,7 @@ namespace TowerStrategy.EditorTools
             var corners = new Structure[4];
             for (int i = 0; i < 4; i++)
                 Tower(game, i < 2 ? 12.5f : -12.5f, i % 2 == 0 ? 12.5f : -12.5f);
-            Simulate(game, 10f);
+            FinishJobs(game);
             for (int i = 0; i < 4; i++)
                 Gun(game, corners[i] = At(f, i < 2 ? 12.5f : -12.5f, i % 2 == 0 ? 12.5f : -12.5f), ModuleType.Minigun);
             Wall(game, a, a, b, a);
@@ -241,7 +272,7 @@ namespace TowerStrategy.EditorTools
             stroke.AddRange(Fortress.WallLine(new Vector2Int(C(-5.5f), C(-10.5f)), new Vector2Int(C(-7.5f), C(-6.5f))));
             stroke.AddRange(Fortress.WallLine(new Vector2Int(C(-7.5f), C(-6.5f)), new Vector2Int(C(-7.5f), C(-10.5f))));
             Expect(game.TryBuildWallPath(stroke, out var strokeMsg), "a freehand wall stroke that bends and crosses itself", strokeMsg);
-            Simulate(game, 45f);
+            FinishJobs(game);
             int strokeWalls = 0;
             foreach (var c in new System.Collections.Generic.HashSet<Vector2Int>(stroke))
                 if (f.At(c.x, c.y) is { Kind: StructureKind.Wall, Built: true } piece)
@@ -487,6 +518,14 @@ namespace TowerStrategy.EditorTools
             }
             cam.fieldOfView = fov;
             Object.DestroyImmediate(root.gameObject);
+        }
+
+        // Simulates until the build queue is empty.
+        static void FinishJobs(CitadelGame game, float limit = 180f)
+        {
+            for (float t = 0f; t < limit && game.Jobs.Count > 0; t += Dt)
+                game.Tick(Dt);
+            Simulate(game, 0.2f);
         }
 
         static void Simulate(CitadelGame game, float seconds)

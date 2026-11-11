@@ -24,7 +24,7 @@ namespace TowerStrategy.Citadel
 
         public const int DronesPerBay = 2;
         public const float RepairPerSecond = 30f;
-        const float Speed = 14f, Hover = 2.4f, WorkDistance = 0.6f;
+        const float Speed = 14f, Hover = 2.4f, WorkDistance = 0.6f, BuildDistance = 1.6f;
         static readonly Color RepairBeam = new(0.4f, 2.6f, 1.9f, 0.9f);
         static readonly Color BuildBeam = new(0.5f, 1.4f, 3f, 0.9f);
 
@@ -45,16 +45,19 @@ namespace TowerStrategy.Citadel
         public void Tick(float dt, Fortress fortress, ConstructionSystem construction, Func<Structure, float> top, Action<Structure, float> repair)
         {
             Sync(fortress, construction);
+            foreach (var job in construction.Jobs)
+                job.Attended = false;
             int builder = 0;
             foreach (var d in drones)
             {
                 d.Phase += dt;
                 Vector3 goal;
                 bool working = false;
+                BuildJob job = null;
                 if (d.Builder)
                 {
                     // Builder i tends job i; along a dragged wall it moves with the part being finished.
-                    var job = builder < construction.Jobs.Count && builder < construction.Parallel ? construction.Jobs[builder] : null;
+                    job = builder < construction.Jobs.Count && builder < construction.Parallel ? construction.Jobs[builder] : null;
                     builder++;
                     d.Target = job == null ? null : job.Targets[Mathf.Min(job.Targets.Count - 1, (int)(job.Progress * job.Targets.Count))];
                 }
@@ -69,7 +72,10 @@ namespace TowerStrategy.Citadel
                 if (d.Target != null)
                 {
                     goal = d.Target.Center + Vector3.up * (top(d.Target) + Hover);
-                    working = (goal - d.Position).sqrMagnitude < WorkDistance * WorkDistance;
+                    float reach = d.Builder ? BuildDistance : WorkDistance;
+                    working = (goal - d.Position).sqrMagnitude < reach * reach;
+                    if (job != null)
+                        job.Attended = working;   // the job only moves on while its drone is here
                 }
                 else
                     goal = d.Home.Center + Vector3.up * (top(d.Home) + 1.2f);
