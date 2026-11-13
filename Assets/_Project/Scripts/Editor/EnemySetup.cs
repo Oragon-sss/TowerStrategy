@@ -11,30 +11,36 @@ using Object = UnityEngine.Object;
 
 namespace TowerStrategy.EditorTools
 {
-    // Builds enemy prefabs from the imported GLBs: an Animator controller (Walk <-> attacks) and a prefab with game scale.
+    // Builds enemy prefabs from the imported GLBs: an Animator controller and a prefab with game scale. Walkers get
+    // Walk <-> attacks driven by parameters; flyers get one state per clip that the flight code cross-fades between.
     public static class EnemySetup
     {
         const string ArtDir = "Assets/_Project/Art/Enemies";
         const string PrefabDir = "Assets/_Project/Prefabs/Enemies";
         const string ArenaScenePath = "Assets/_Project/Scenes/Arena.unity";
 
-        // Scale turns the ~1 m Tripo model into game size (metres along the body).
+        // Scale turns the ~1 m Tripo model into game size (metres along the body). The medium bug and the flyer were
+        // rigged and animated in Blender: _Source/MediumBug and _Source/FlyBug.
         static readonly EnemyDefinition[] Enemies =
         {
-            new EnemyDefinition("SmallBug", 2f, "Bite"),
-            new EnemyDefinition("HeavyBug", 4f, "AttackSlam", "AttackRam"),
+            new EnemyDefinition("SmallBug", 2f, false, "Bite"),
+            new EnemyDefinition("HeavyBug", 4f, false, "AttackSlam", "AttackRam"),
+            new EnemyDefinition("MediumBug", 3f, false, "Attack"),
+            new EnemyDefinition("FlyBug", 2.4f, true),
         };
 
         readonly struct EnemyDefinition
         {
             public readonly string Name;
             public readonly float Scale;
+            public readonly bool Flying;
             public readonly string[] Attacks;
 
-            public EnemyDefinition(string name, float scale, params string[] attacks)
+            public EnemyDefinition(string name, float scale, bool flying, params string[] attacks)
             {
                 Name = name;
                 Scale = scale;
+                Flying = flying;
                 Attacks = attacks;
             }
 
@@ -81,6 +87,27 @@ namespace TowerStrategy.EditorTools
 
             AssetDatabase.DeleteAsset(enemy.ControllerPath);
             var controller = AnimatorController.CreateAnimatorControllerAtPath(enemy.ControllerPath);
+            if (enemy.Flying)
+                BuildFlyerStates(controller, Clip);
+            else
+                BuildWalkerStates(controller, enemy, Clip);
+            SavePrefab(enemy, controller, clips);
+        }
+
+        static void BuildFlyerStates(AnimatorController controller, Func<string, AnimationClip> clip)
+        {
+            var machine = controller.layers[0].stateMachine;
+            foreach (string name in FlyerStates.All)
+            {
+                var state = machine.AddState(name);
+                state.motion = clip(name);
+                if (name == FlyerStates.Fly)
+                    machine.defaultState = state;
+            }
+        }
+
+        static void BuildWalkerStates(AnimatorController controller, EnemyDefinition enemy, Func<string, AnimationClip> Clip)
+        {
             controller.AddParameter(EnemyAnimatorParams.Attacking, AnimatorControllerParameterType.Bool);
             controller.AddParameter(new AnimatorControllerParameter
                 { name = EnemyAnimatorParams.WalkSpeed, type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
@@ -120,7 +147,10 @@ namespace TowerStrategy.EditorTools
                 toWalk.hasFixedDuration = true;
                 toWalk.duration = 0.15f;
             }
+        }
 
+        static void SavePrefab(EnemyDefinition enemy, AnimatorController controller, System.Collections.Generic.Dictionary<string, AnimationClip> clips)
+        {
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(enemy.ModelPath);
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
             instance.name = enemy.Name;
@@ -136,7 +166,7 @@ namespace TowerStrategy.EditorTools
 
             PrefabUtility.SaveAsPrefabAsset(instance, enemy.PrefabPath);
             Object.DestroyImmediate(instance);
-            Debug.Log($"[EnemySetup] {enemy.PrefabPath}: scale {enemy.Scale}, clips {string.Join(", ", clips.Values.Select(c => $"{c.name} {c.length:0.00}s"))}");
+            Debug.Log($"[EnemySetup] {enemy.PrefabPath}: scale {enemy.Scale}, clips {string.Join(", ", clips.Values.Select(c => $"{c.name} {c.length:0.00}s{(c.isLooping ? " loop" : "")}"))}");
         }
 
         // Places walking and attacking enemies on the arena (scene is not saved) and renders a few shots.
@@ -148,6 +178,7 @@ namespace TowerStrategy.EditorTools
 
             void Spawn(EnemyDefinition enemy, int count, float minRadius, float maxRadius, float attackRadius)
             {
+                string walk = enemy.Flying ? FlyerStates.Fly : "Walk";
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(enemy.PrefabPath);
                 var clips = AssetDatabase.LoadAllAssetsAtPath(enemy.ModelPath).OfType<AnimationClip>().ToDictionary(c => c.name);
                 for (int i = 0; i < count; i++)
@@ -157,13 +188,17 @@ namespace TowerStrategy.EditorTools
                     var pos = Quaternion.Euler(0f, angle, 0f) * new Vector3(0f, 0f, radius);
                     var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
                     go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(-pos.normalized));
-                    var clip = radius < attackRadius ? clips[enemy.Attacks[rng.Next(enemy.Attacks.Length)]] : clips["Walk"];
+                    if (enemy.Flying)
+                        go.transform.position += Vector3.up * (5f + (float)rng.NextDouble() * 5f);
+                    var clip = radius < attackRadius && !enemy.Flying ? clips[enemy.Attacks[rng.Next(enemy.Attacks.Length)]] : clips[walk];
                     clip.SampleAnimation(go, (float)rng.NextDouble() * clip.length);
                 }
             }
 
             Spawn(Enemies[0], 40, 9f, 55f, 12f);
             Spawn(Enemies[1], 6, 10f, 45f, 14f);
+            Spawn(Enemies[2], 12, 10f, 50f, 13f);
+            Spawn(Enemies[3], 10, 12f, 40f, 0f);
 
             var cam = Camera.main;
             var orbit = cam.GetComponent<OrbitCamera>();

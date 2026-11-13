@@ -4,6 +4,7 @@ using System.Reflection;
 using TowerStrategy.CameraControl;
 using TowerStrategy.Citadel;
 using TowerStrategy.Combat;
+using TowerStrategy.Enemies;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -78,6 +79,7 @@ namespace TowerStrategy.EditorTools
             GradualWallTest(game);
             BugInTheWayTest(game);
             ModuleTest(game, west, shots);
+            NewBugsTest(game, shots);
             CrowdBenchmark(game, false);
             CrowdBenchmark(game, true);
 
@@ -247,6 +249,141 @@ namespace TowerStrategy.EditorTools
             game.RepairKeep();
         }
 
+        // Medium bugs walk and gnaw like the others. Flyers cross the territory in the air, dive at the nearest
+        // structure and hold on: hanging on the side of a tower or the keep, or standing on the ground in front of a
+        // wall. When their target falls they take off and look for another; the guns can shoot them in the air.
+        static void NewBugsTest(CitadelGame game, string shots)
+        {
+            var f = game.Fortress;
+            game.KillAllEnemies();
+            game.GunsEnabled = false;
+            UnityEngine.Random.InitState(77);
+            int towers = Count(f, StructureKind.Tower);
+            void RepairAll()
+            {
+                foreach (var s in f.Structures)
+                    game.Repair(s, s.MaxHealth);
+            }
+
+            game.SpawnMedium(3, 14f, 135f);
+            game.SpawnFlying(6, 40f, 45f);
+            // Close-ups of the first flyer to dive and to latch on.
+            float waited = 0f;
+            bool dived = false, latched = false;
+            while (waited < 10.5f)
+            {
+                game.Tick(Dt);
+                waited += Dt;
+                foreach (var e in game.Enemies)
+                {
+                    if (!e.Kind.Flying)
+                        continue;
+                    Vector3 side = Vector3.Cross(Vector3.up, e.Facing).normalized;
+                    if (!dived && e.Flight == FlightState.Dive && e.StateTime > 0.25f)
+                    {
+                        dived = true;
+                        Close(shots, "05a_flyer_dive", e.AimPoint + side * 6f + Vector3.up * 0.5f, e.AimPoint);
+                    }
+                    if (!latched && e.Flight == FlightState.Latch && e.StateTime > 0.3f)
+                    {
+                        latched = true;
+                        Close(shots, "05b_flyer_latch", e.Position + e.Landing.Normal * 4f + side * 3f + Vector3.up * 1f, e.AimPoint);
+                    }
+                }
+            }
+            int medium = 0, mediumGnawing = 0, clinging = 0, onFace = 0;
+            foreach (var e in game.Enemies)
+            {
+                if (e.Kind.Flying)
+                {
+                    if (e.Flight != FlightState.Attack || !e.Landing.OnWall)
+                        continue;
+                    clinging++;
+                    var s = e.Landing.Target;
+                    Vector3 c = s.Center;
+                    float face = Mathf.Abs(e.Landing.Normal.x) > 0.5f ? Mathf.Abs(e.Position.x - c.x) - s.SizeX * 0.5f : Mathf.Abs(e.Position.z - c.z) - s.SizeZ * 0.5f;
+                    if (Mathf.Abs(face) < 0.3f && Mathf.Abs(e.Up.y) < 0.05f && e.Position.y > 0.9f && e.Position.y < s.Top)
+                        onFace++;
+                    Debug.Log($"[CitadelTest]   flyer on {s.Kind} {s.Id}: at ({e.Position.x:0.0}, {e.Position.y:0.0}, {e.Position.z:0.0}), up {e.Up}, face offset {face:0.00}");
+                }
+                else
+                {
+                    medium++;
+                    if (e.Attacking)
+                        mediumGnawing++;
+                }
+            }
+            Expect(medium == 3 && mediumGnawing >= 2, "medium bugs reach the fortress and gnaw", $"{mediumGnawing} of {medium} gnawing");
+            Expect(clinging >= 4 && onFace == clinging, "flyers dive in and hang on the sides of tall structures", $"{clinging} hanging, {onFace} on a face with their backs to the air");
+            foreach (var e in game.Enemies)
+                if (e.Kind.Flying && e.Flight == FlightState.Attack)
+                {
+                    Vector3 along = Vector3.Cross(Vector3.up, e.Landing.Normal);
+                    Close(shots, "05c_flyer_cling", e.Position + e.Landing.Normal * 4.5f + along * 2.5f + Vector3.up * 1.2f, e.AimPoint);
+                    break;
+                }
+
+            // A lone wall: flyers land on the ground in front of it; knocking it down sends them up again.
+            game.KillAllEnemies();
+            RepairAll();
+            Wall(game, C(10.5f), C(-14.5f), C(12.5f), C(-14.5f));
+            FinishJobs(game);
+            var wall = At(f, 11.5f, -14.5f);
+            game.SpawnFlying(4, 30f, 150f);
+            Simulate(game, 9f);
+            int grounded = 0;
+            foreach (var e in game.Enemies)
+                if (e.Flight == FlightState.Attack && !e.Landing.OnWall && e.Landing.Target.Kind == StructureKind.Wall && Mathf.Abs(e.Position.y) < 0.01f)
+                    grounded++;
+            Expect(grounded >= 2, "flyers land on the ground in front of a wall", $"{grounded} of {game.EnemyCount} standing at the wall");
+            foreach (var e in game.Enemies)
+                if (e.Flight == FlightState.Attack && !e.Landing.OnWall)
+                {
+                    Vector3 along = Vector3.Cross(Vector3.up, e.Landing.Normal);
+                    Close(shots, "05d_flyers_at_wall", e.Position + e.Landing.Normal * 5f + along * 3f + Vector3.up * 2.5f, e.Position + Vector3.up * 0.6f);
+                    break;
+                }
+            for (int x = 10; x <= 12; x++)
+                if (At(f, x + 0.5f, -14.5f) is { } metre)
+                    game.Damage(metre, 9999f);
+            Simulate(game, 0.2f);
+            int pushing = 0;
+            foreach (var e in game.Enemies)
+                if (e.Flight == FlightState.TakeOff && e.State == FlyerStates.TakeOffGround && Mathf.Abs(e.Position.y) < 0.01f)
+                    pushing++;
+            Expect(wall.Destroyed && pushing == game.EnemyCount, "flyers start the take-off clip and push off from the spot when their wall falls",
+                $"{pushing} of {game.EnemyCount} crouching on the ground");
+            Close(shots, "05e_flyers_takeoff_push", wall.Center + new Vector3(2.5f, 2f, -5f), wall.Center + new Vector3(0f, 0.5f, -1f));
+            Simulate(game, 0.5f);
+            Close(shots, "05f_flyers_takeoff_air", wall.Center + new Vector3(3f, 2.5f, -6f), wall.Center + new Vector3(0f, 1.5f, -2f));
+            Simulate(game, 0.3f);
+            int up = 0;
+            foreach (var e in game.Enemies)
+                if (e.Flight == FlightState.Cruise && e.State == FlyerStates.Fly && e.Position.y > 1.5f)
+                    up++;
+            Expect(up == game.EnemyCount, "then fly off", $"{up} of {game.EnemyCount} in the air and flying");
+            Simulate(game, 10f);
+            int again = 0;
+            foreach (var e in game.Enemies)
+                if (e.Flight == FlightState.Attack)
+                    again++;
+            Expect(again >= 2, "and land on another structure", $"{again} attacking again");
+
+            // With the guns on, flyers are shot down in the air.
+            game.KillAllEnemies();
+            RepairAll();
+            game.GunsEnabled = true;
+            int kills = game.Kills;
+            game.SpawnFlying(8, 60f, 300f);
+            Simulate(game, 25f);
+            Expect(game.Kills - kills >= 6, "the guns shoot flyers down", $"{game.Kills - kills} of 8 killed, {game.EnemyCount} left");
+            Survivors(game);
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            RepairAll();
+            Expect(Count(f, StructureKind.Tower) == towers, "no tower was lost in the flyer test", $"{Count(f, StructureKind.Tower)} of {towers}");
+        }
+
         // A closed ring: towers with miniguns on the four corners, walls between them.
         // 1. The corner towers stand out of the wall line, so their guns look along the wall and reach its foot.
         // 2. With the guns silent and one badly damaged metre on the east side, bugs from the east break through
@@ -309,6 +446,7 @@ namespace TowerStrategy.EditorTools
             }
             Expect(hidden == 0, "corner towers see the whole foot of the wall between them", $"hidden metres: {hidden} of 21");
 
+            UnityEngine.Random.InitState(2024);   // the same crowd whatever the earlier tests left behind
             game.SpawnSmall(24, 16f, 90f);
             float time = 0f;
             while (time < 40f && game.EnemyCount > 0)
@@ -562,6 +700,19 @@ namespace TowerStrategy.EditorTools
             var cam = Camera.main;
             cam.GetComponent<OrbitCamera>().SetView(yaw, pitch, distance, pivot ?? Vector3.up * 3f);
             Render(cam, Path.Combine(dir, name + ".png"), width, height);
+        }
+
+        // A close shot from an exact eye position (the orbit camera keeps at least 20 m away).
+        static void Close(string dir, string name, Vector3 eye, Vector3 at)
+        {
+            if (dir == null)
+                return;
+            Directory.CreateDirectory(dir);
+            var cam = Camera.main;
+            var (position, rotation) = (cam.transform.position, cam.transform.rotation);
+            cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(at - eye));
+            Render(cam, Path.Combine(dir, name + ".png"), 1600, 900);
+            cam.transform.SetPositionAndRotation(position, rotation);
         }
 
         static void Render(Camera cam, string file, int width, int height)

@@ -1,0 +1,438 @@
+<title>Летающий жук</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a full-bleed 3D stage; a name plate top-left and one control dock along the bottom edge. */
+:root {
+  color-scheme: dark;
+  --stage: #1c1715;          /* dusk over the dunes, behind everything */
+  --sand: #b48c5c;           /* the ground under the bug */
+  --wall: #8f8478;           /* the fortress wall it latches on to */
+  --ink: #f4eadd;
+  --muted: #b9a797;
+  --panel: rgba(36, 28, 25, 0.84);
+  --line: rgba(244, 234, 221, 0.15);
+  --shell: #e8772f;          /* the bug's carapace: the one accent */
+  --shell-ink: #23130a;
+  --font-display: 'Unbounded', 'Onest', system-ui, sans-serif;
+  --font-body: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-data: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+body { background: var(--stage); color: var(--ink); font-family: var(--font-body); font-size: 14px; overflow: hidden; }
+#app { position: relative; height: 100%; display: flex; flex-direction: column; }
+.stagewrap { position: relative; flex: 1; min-height: 0; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.plate {
+  position: absolute; top: 0; left: 0; right: 0;
+  padding-block: 16px 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.plate h1 { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: clamp(18px, 2.4vw, 26px); letter-spacing: 0.01em; text-wrap: balance; }
+.plate p { margin: 0; color: var(--muted); font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; max-width: 70ch; }
+
+.dock {
+  padding-block: 10px 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; justify-content: center;
+}
+.controls {
+  display: flex; flex-direction: column; gap: 10px;
+  max-width: 100%; padding: 10px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.label { color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+button {
+  font: 500 14px var(--font-body); color: var(--ink);
+  background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 7px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--shell); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--shell); border-color: var(--shell); color: var(--shell-ink); }
+button.step { padding: 7px 9px; font-family: var(--font-data); }
+input[type="range"] { width: 110px; accent-color: var(--shell); }
+label.check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+input[type="checkbox"] { accent-color: var(--shell); width: 15px; height: 15px; }
+.readout { font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); min-width: 22ch; }
+.readout b { color: var(--ink); font-weight: 500; }
+
+#status {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding-inline: 24px; text-align: center; color: var(--muted); background: var(--stage);
+}
+#status .bar { width: min(240px, 60vw); height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+#status .bar i { display: block; height: 100%; width: 0; background: var(--shell); transition: width 0.15s; }
+@media (max-width: 560px) {
+  .controls { padding: 8px 10px; gap: 8px; }
+  button { padding: 6px 9px; font-size: 13px; }
+  input[type="range"] { width: 84px; }
+}
+</style>
+
+<div id="app">
+  <div class="stagewrap">
+    <canvas id="stage" aria-label="Трёхмерная модель летающего жука"></canvas>
+    <header class="plate">
+      <h1>Летающий жук</h1>
+      <p id="facts">загрузка модели…</p>
+    </header>
+  </div>
+  <footer class="dock">
+    <div class="controls">
+      <div class="row">
+        <div class="group" role="group" aria-label="Сценарий">
+          <span class="label">Сценарий</span>
+          <button data-scenario="wall" aria-pressed="true">Налёт на стену</button>
+          <button data-scenario="ground" aria-pressed="false">Посадка на землю</button>
+        </div>
+        <div class="group" role="group" aria-label="Отдельный клип">
+          <span class="label">Клип</span>
+          <button data-clip="Fly" aria-pressed="false">Полёт</button>
+          <button data-clip="DiveAttack" aria-pressed="false">Пикирование</button>
+          <button data-clip="DiveLatch" aria-pressed="false">Зацеп</button>
+          <button data-clip="AttackGround" aria-pressed="false">Атака на земле</button>
+          <button data-clip="AttackWall" aria-pressed="false">Атака на стене</button>
+          <button data-clip="TakeOffGround" aria-pressed="false">Взлёт с земли</button>
+          <button data-clip="TakeOffWall" aria-pressed="false">Взлёт со стены</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="group">
+          <button id="btn-prev" class="step" aria-label="Кадр назад">‹</button>
+          <button id="btn-play" aria-pressed="false">Пауза</button>
+          <button id="btn-next" class="step" aria-label="Кадр вперёд">›</button>
+        </div>
+        <div class="group">
+          <span class="label" id="speed-label">Скорость</span>
+          <input id="speed" type="range" min="0.1" max="2" step="0.05" value="1" aria-labelledby="speed-label">
+          <span class="readout" id="speed-out" style="min-width:5ch">1.00×</span>
+        </div>
+        <label class="check"><input id="chk-bones" type="checkbox"> Скелет</label>
+        <div class="readout" id="clock"><b>Fly</b> 0.00 / 0.80 с</div>
+      </div>
+    </div>
+  </footer>
+  <div id="status"><span id="status-text">Загружаю жука…</span><div class="bar"><i id="status-bar"></i></div></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = (s) => document.querySelector(s);
+const css = getComputedStyle(document.documentElement);
+const colour = (name) => new THREE.Color(css.getPropertyValue(name).trim());
+const STAGE = colour('--stage'), SAND = colour('--sand'), WALL = colour('--wall');
+const FPS = 30;
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const canvas = $('#stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.82;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = STAGE;
+scene.fog = new THREE.Fog(STAGE, 6, 14);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 80);
+camera.position.set(4.7, 2.3, -1.9);
+const orbit = new OrbitControls(camera, canvas);
+orbit.target.set(0, 1.05, 0.0);
+orbit.enableDamping = true;
+orbit.minDistance = 0.8;
+orbit.maxDistance = 10;
+orbit.maxPolarAngle = Math.PI * 0.495;
+
+scene.add(new THREE.HemisphereLight(0xffe2c4, 0x3a2a22, 0.3));
+const sun = new THREE.DirectionalLight(0xfff0dc, 1.9);
+sun.position.set(2.6, 4.2, -2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3.5, right: 3.5, top: 3.5, bottom: -3.5, near: 0.5, far: 12 });
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.012;
+scene.add(sun);
+
+function speckled(base, repeat) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#' + base.getHexString();
+  g.fillRect(0, 0, 512, 512);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * 512, y = rnd() * 512, r = 0.6 + rnd() * 2.6;
+    g.fillStyle = rnd() < 0.5 ? 'rgba(50,35,25,0.2)' : 'rgba(255,240,215,0.14)';
+    g.beginPath();
+    g.ellipse(x, y, r * 1.6, r, rnd() * 3.14, 0, 6.3);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30),
+  new THREE.MeshStandardMaterial({ map: speckled(SAND, 30), roughness: 0.95, metalness: 0 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// A stretch of fortress wall ahead of the bug (+Z); its near face is the surface the bug latches on to.
+const WALL_FACE_Z = 1.45, WALL_HEIGHT = 1.7;
+const wall = new THREE.Mesh(new THREE.BoxGeometry(3.4, WALL_HEIGHT, 0.6),
+  new THREE.MeshStandardMaterial({ map: speckled(WALL, 3), roughness: 0.85, metalness: 0.05 }));
+wall.position.set(0, WALL_HEIGHT / 2, WALL_FACE_Z + 0.3);
+wall.castShadow = wall.receiveShadow = true;
+scene.add(wall);
+
+// ---- Placing the root, the way the game would -------------------------------------------------------------------
+// Upright: root up = world up, facing +Z. On a wall: root up = wall normal (-Z here), root forward = up the wall.
+const UPRIGHT = new THREE.Quaternion();
+const ON_WALL = new THREE.Quaternion().setFromAxisAngle(V3(1, 0, 0), -Math.PI / 2);
+const LATCH_TOUCH = 8 / FPS;          // DiveLatch: the claws touch the surface on frame 8
+const TAKEOFF_PUSH = 9 / FPS;         // TakeOff*: the claws let go on frame 9
+const TAKEOFF_LENGTH = 24 / FPS;
+const DIVE_SPEED = 2.3;               // model lengths per second, roughly
+
+const SCENARIOS = {
+  wall: { contact: V3(0, 1.0, WALL_FACE_Z), surface: ON_WALL, normal: V3(0, 0, -1), approach: V3(0, -0.42, 0.91).normalize(), attack: 'AttackWall', takeoff: 'TakeOffWall' },
+  ground: { contact: V3(0, 0, 0.35), surface: UPRIGHT, normal: V3(0, 0, -1), approach: V3(0, -0.5, 0.87).normalize(), attack: 'AttackGround', takeoff: 'TakeOffGround' },
+};
+for (const s of Object.values(SCENARIOS)) {
+  s.latchFrom = s.contact.clone().addScaledVector(s.approach, -0.5);          // where DiveLatch starts
+  s.diveFrom = s.latchFrom.clone().addScaledVector(s.approach, -DIVE_SPEED * 0.75);
+  s.flyFrom = s.diveFrom.clone().add(V3(0, 0.12, -2.0));
+}
+const STAGES = [                        // name of the stage, clip, seconds, blend-in seconds
+  ['fly', 'Fly', 1.3, 0.15], ['dive', 'DiveAttack', 0.75, 0.2], ['latch', 'DiveLatch', 0.9, 0.06], ['attack', null, 2.9, 0.15],
+  ['takeoff', null, TAKEOFF_LENGTH, 0.12], ['away', 'Fly', 1.0, 0.2],
+];
+const FACING_SURFACE = new THREE.Quaternion().setFromUnitVectors(V3(0, 0, 1), V3(0, 0, 1));   // upright, facing +Z (the wall)
+const SOLO = {                          // where a single clip is shown
+  Fly: { pos: V3(0, 0.9, 0.2), quat: UPRIGHT },
+  DiveAttack: { pos: V3(0, 0.9, 0.2), quat: UPRIGHT },
+  DiveLatch: { pos: V3(0, 0, 0.3), quat: UPRIGHT },
+  AttackGround: { pos: V3(0, 0, 0.3), quat: UPRIGHT },
+  AttackWall: { pos: V3(0, 1.0, WALL_FACE_Z), quat: ON_WALL },
+  TakeOffGround: { pos: V3(0, 0, 0.3), quat: UPRIGHT },
+  TakeOffWall: { pos: V3(0, 1.0, WALL_FACE_Z), quat: ON_WALL },
+};
+
+let bug, mixer, actions = {}, skeleton;
+let mode = { scenario: 'wall' };        // or { clip: 'Fly' }
+let playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let speed = 1, time = 0, current = null;
+
+const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+const easeOut = (t) => { t = Math.min(1, Math.max(0, t)); return 1 - (1 - t) * (1 - t); };
+
+function play(name, fade) {
+  if (current === name) return;
+  const next = actions[name];
+  next.reset();
+  next.setLoop(name === 'DiveLatch' || name.startsWith('TakeOff') ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+  next.clampWhenFinished = true;
+  next.play();
+  if (current && fade > 0) actions[current].crossFadeTo(next, fade, false);
+  else if (current) actions[current].stop();
+  current = name;
+}
+
+function restart() {
+  time = 0;
+  mixer.stopAllAction();
+  current = null;
+  mixer.setTime(0);
+  update(0);
+}
+
+// Advances the show by dt seconds: picks the clip and puts the root where the game would put it.
+function update(dt) {
+  time += dt;
+  if (mode.clip) {
+    const solo = SOLO[mode.clip];
+    bug.position.copy(solo.pos);
+    bug.quaternion.copy(solo.quat);
+    if ((mode.clip === 'DiveLatch' || mode.clip.startsWith('TakeOff')) && time > 1.7) { time = 0; current = null; mixer.stopAllAction(); }
+    play(mode.clip, 0);
+  } else {
+    const s = SCENARIOS[mode.scenario];
+    const total = STAGES.reduce((sum, st) => sum + st[2], 0);
+    if (time >= total) { time -= total; current = null; mixer.stopAllAction(); }
+    let t = time, stage = STAGES[0];
+    for (const st of STAGES) { stage = st; if (t < st[2]) break; t -= st[2]; }
+    const [name, clip, length, fade] = stage;
+    play(clip || (name === 'takeoff' ? s.takeoff : s.attack), fade);
+    if (name === 'fly') {
+      bug.position.lerpVectors(s.flyFrom, s.diveFrom, t / length);
+      bug.position.y += 0.05 * Math.sin(t * 5);
+      bug.quaternion.copy(UPRIGHT);
+    } else if (name === 'dive') {
+      bug.position.lerpVectors(s.diveFrom, s.latchFrom, t / length);
+      bug.quaternion.copy(UPRIGHT);
+    } else if (name === 'latch') {       // onto the surface by the time the claws touch, turning to lie on it
+      bug.position.lerpVectors(s.latchFrom, s.contact, easeOut(t / LATCH_TOUCH));
+      bug.quaternion.slerpQuaternions(UPRIGHT, s.surface, smooth(t / LATCH_TOUCH));
+    } else if (name === 'attack') {
+      bug.position.copy(s.contact);
+      bug.quaternion.copy(s.surface);
+    } else {                             // takeoff, then away: push off on the spot, spring up and back, level out
+      const k = name === 'away' ? 1 : Math.min(1, Math.max(0, (t - TAKEOFF_PUSH) / (TAKEOFF_LENGTH - TAKEOFF_PUSH)));
+      const flown = name === 'away' ? TAKEOFF_LENGTH - TAKEOFF_PUSH + t : Math.max(0, t - TAKEOFF_PUSH);
+      const ramp = Math.min(1, flown / ((TAKEOFF_LENGTH - TAKEOFF_PUSH) * 0.4));
+      bug.position.copy(s.contact).addScaledVector(s.normal, 1.2 * flown * ramp).add(V3(0, 2.0 * flown * ramp, 0));
+      bug.quaternion.slerpQuaternions(s.surface, FACING_SURFACE, smooth(k));
+    }
+  }
+  mixer.update(dt);
+}
+
+function setPlaying(on) {
+  playing = on;
+  $('#btn-play').textContent = on ? 'Пауза' : 'Играть';
+  $('#btn-play').setAttribute('aria-pressed', !on);
+}
+
+function select(next) {
+  mode = next;
+  document.querySelectorAll('[data-scenario]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.scenario === mode.scenario));
+  document.querySelectorAll('[data-clip]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.clip === mode.clip));
+  if (mixer) restart();
+}
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight, r = renderer.getPixelRatio();
+  if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  resize();
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (mixer && playing) update(dt * speed);
+  orbit.update();
+  const dist = camera.position.distanceTo(orbit.target);
+  scene.fog.near = dist + 3;
+  scene.fog.far = dist + 11;
+  if (mixer && current) {
+    const a = actions[current], d = a.getClip().duration;
+    $('#clock').innerHTML = `<b>${current}</b> ${Math.min(a.time, d).toFixed(2)} / ${d.toFixed(2)} с`;
+  }
+  renderer.render(scene, camera);
+}
+
+async function loadModel(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const total = +res.headers.get('content-length') || 3.4e6;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    $('#status-bar').style.width = Math.min(100, (got / total) * 100).toFixed(0) + '%';
+  }
+  const all = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const bin = atob(new TextDecoder().decode(all).trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new GLTFLoader().parseAsync(bytes.buffer, '');
+}
+
+async function start() {
+  frame();
+  let gltf;
+  try {
+    gltf = await loadModel('FlyBug.b64.txt');
+  } catch (e) {
+    $('#status-text').textContent = 'Не удалось загрузить модель: ' + e.message;
+    return;
+  }
+  bug = gltf.scene;
+  let tris = 0, bones = 0;
+  bug.traverse((o) => {
+    if (o.isSkinnedMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      o.material.envMapIntensity = 0.55;
+      tris += o.geometry.index.count / 3;
+      bones = o.skeleton.bones.length;
+    }
+  });
+  scene.add(bug);
+  skeleton = new THREE.SkeletonHelper(bug);
+  skeleton.visible = false;
+  scene.add(skeleton);
+
+  mixer = new THREE.AnimationMixer(bug);
+  for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+  const missing = Object.keys(SOLO).filter((name) => !actions[name]);
+  if (missing.length) {
+    $('#status-text').textContent = 'В файле нет клипов: ' + missing.join(', ');
+    return;
+  }
+  const fmt = (n) => n.toLocaleString('ru-RU');
+  $('#facts').textContent = `${fmt(tris)} треугольников · ${bones} костей · ` +
+    gltf.animations.map((c) => `${c.name} ${c.duration.toFixed(1)} с`).join(' · ');
+  restart();
+  setPlaying(playing);
+  $('#status').hidden = true;
+}
+
+document.querySelectorAll('[data-scenario]').forEach((b) => b.addEventListener('click', () => select({ scenario: b.dataset.scenario })));
+document.querySelectorAll('[data-clip]').forEach((b) => b.addEventListener('click', () => select({ clip: b.dataset.clip })));
+$('#btn-play').addEventListener('click', () => setPlaying(!playing));
+$('#btn-prev').addEventListener('click', () => { if (mixer) { setPlaying(false); update(-1 / FPS); } });
+$('#btn-next').addEventListener('click', () => { if (mixer) { setPlaying(false); update(1 / FPS); } });
+$('#speed').addEventListener('input', (e) => {
+  speed = +e.target.value;
+  $('#speed-out').textContent = speed.toFixed(2) + '×';
+});
+$('#chk-bones').addEventListener('change', (e) => { if (skeleton) skeleton.visible = e.target.checked; });
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || !mixer) return;
+  if (e.key === ' ') { e.preventDefault(); setPlaying(!playing); }
+  else if (e.key === 'ArrowRight') { setPlaying(false); update(1 / FPS); }
+  else if (e.key === 'ArrowLeft') { setPlaying(false); update(-1 / FPS); }
+});
+
+start();
+</script>

@@ -19,6 +19,8 @@ namespace TowerStrategy
         [SerializeField] WeaponSounds sounds = new();
         [SerializeField] GameObject smallBugPrefab;
         [SerializeField] GameObject heavyBugPrefab;
+        [SerializeField] GameObject mediumBugPrefab;
+        [SerializeField] GameObject flyBugPrefab;
         [SerializeField] int startMetal = 500;
 
         public Fortress Fortress { get; private set; }
@@ -46,7 +48,7 @@ namespace TowerStrategy
         FortressDressing dressing;
         FxSystem fx;
         NavField nav;
-        EnemyKind smallKind, heavyKind;
+        EnemyKind smallKind, mediumKind, heavyKind, flyKind;
         Transform runtimeRoot;
         float waveTimer = 5f;
         int navVersion = -1;
@@ -106,6 +108,20 @@ namespace TowerStrategy
                 Name = "Тяжёлый жук", Prefab = heavyBugPrefab, MaxHealth = 900f, Armor = 5f, Speed = 1.6f, Radius = 2.1f,
                 Damage = 60f, AttackInterval = 1.25f, AimHeight = 1.5f, WalkAnimSpeed = 1f, Reward = 35,
                 DeathColor = new Color(0.8f, 0.45f, 0.3f, 0.8f),
+            };
+            // Walk clip at 1x covers 1.35 m/s at the prefab's scale of 3, so 2.7 m/s needs it twice as fast.
+            mediumKind = new EnemyKind
+            {
+                Name = "Средний жук", Prefab = mediumBugPrefab, MaxHealth = 220f, Armor = 2f, Speed = 2.7f, Radius = 1.45f,
+                Damage = 20f, AttackInterval = 1f, AimHeight = 0.95f, WalkAnimSpeed = 2f, Reward = 12,
+                DeathColor = new Color(0.85f, 0.4f, 0.25f, 0.8f),
+            };
+            flyKind = new EnemyKind
+            {
+                Name = "Летающий жук", Prefab = flyBugPrefab, MaxHealth = 60f, Armor = 0f, Speed = 7f, Radius = 1f,
+                Damage = 8f, AttackInterval = 0.9f, AimHeight = 0.45f, Reward = 6, Flying = true,
+                CruiseHeight = 9f, DiveSpeed = 13f,
+                DeathColor = new Color(0.8f, 0.3f, 0.45f, 0.8f),
             };
             InitInput();
         }
@@ -319,7 +335,7 @@ namespace TowerStrategy
             float x0 = s.X - Fortress.Half, z0 = s.Z - Fortress.Half;
             foreach (var e in enemies.Alive)
             {
-                if (e.Dead)
+                if (e.Dead || e.Position.y > 0.6f)   // a flyer in the air or hanging on a wall
                     continue;
                 float dx = e.Position.x - Mathf.Clamp(e.Position.x, x0, x0 + s.SizeX);
                 float dz = e.Position.z - Mathf.Clamp(e.Position.z, z0, z0 + s.SizeZ);
@@ -571,6 +587,10 @@ namespace TowerStrategy
             waveTimer = 9f;
             float angle = Random.value * 360f;
             SpawnGroup(smallKind, 4 + WaveNumber, angle);
+            if (WaveNumber % 2 == 0)
+                SpawnGroup(mediumKind, 1 + WaveNumber / 5, angle - 25f);
+            if (WaveNumber % 3 == 0)
+                SpawnGroup(flyKind, 2 + WaveNumber / 4, angle + Random.Range(-60f, 60f));
             if (WaveNumber % 4 == 0)
                 SpawnGroup(heavyKind, 1 + WaveNumber / 12, angle + 40f);
         }
@@ -579,6 +599,10 @@ namespace TowerStrategy
             SpawnGroup(smallKind, count, angle ?? Random.value * 360f, distance);
         public void SpawnHeavy(int count, float distance = SpawnRadius, float? angle = null) =>
             SpawnGroup(heavyKind, count, angle ?? Random.value * 360f, distance);
+        public void SpawnMedium(int count, float distance = SpawnRadius, float? angle = null) =>
+            SpawnGroup(mediumKind, count, angle ?? Random.value * 360f, distance);
+        public void SpawnFlying(int count, float distance = SpawnRadius, float? angle = null) =>
+            SpawnGroup(flyKind, count, angle ?? Random.value * 360f, distance);
         public void AddMetal(int amount) => Metal += amount;
         public void RepairKeep() => Fortress.Keep.Health = Fortress.Keep.MaxHealth;
 

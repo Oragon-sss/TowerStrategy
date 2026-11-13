@@ -1,0 +1,349 @@
+<title>Средний жук</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=Unbounded:wght@500&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a full-bleed 3D stage; a name plate top-left and one control dock along the bottom edge. */
+:root {
+  color-scheme: dark;
+  --stage: #1c1715;          /* dusk over the dunes, behind everything */
+  --sand: #b48c5c;           /* the ground the bug walks on */
+  --ink: #f4eadd;
+  --muted: #b9a797;
+  --panel: rgba(36, 28, 25, 0.84);
+  --line: rgba(244, 234, 221, 0.15);
+  --shell: #e8772f;          /* the bug's carapace: the one accent */
+  --shell-ink: #23130a;
+  --font-display: 'Unbounded', 'Onest', system-ui, sans-serif;
+  --font-body: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-data: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+body { background: var(--stage); color: var(--ink); font-family: var(--font-body); font-size: 14px; overflow: hidden; }
+#app { position: relative; height: 100%; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.plate {
+  position: absolute; top: 0; left: 0; right: 0;
+  padding-block: 16px 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.plate h1 { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: clamp(18px, 2.4vw, 26px); letter-spacing: 0.01em; text-wrap: balance; }
+.plate p { margin: 0; color: var(--muted); font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.dock {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding-block: 0 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; justify-content: center;
+}
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  max-width: 100%; padding: 10px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  backdrop-filter: blur(8px);
+}
+.group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.label { color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+button {
+  font: 500 14px var(--font-body); color: var(--ink);
+  background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 7px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--shell); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--shell); border-color: var(--shell); color: var(--shell-ink); }
+button.step { padding: 7px 9px; font-family: var(--font-data); }
+input[type="range"] { width: 110px; accent-color: var(--shell); }
+label.check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+input[type="checkbox"] { accent-color: var(--shell); width: 15px; height: 15px; }
+.readout { font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); min-width: 13ch; }
+.readout b { color: var(--ink); font-weight: 500; }
+
+#status {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding-inline: 24px; text-align: center; color: var(--muted); background: var(--stage);
+}
+#status .bar { width: min(240px, 60vw); height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+#status .bar i { display: block; height: 100%; width: 0; background: var(--shell); transition: width 0.15s; }
+@media (max-width: 520px) { .controls { gap: 8px 12px; padding: 8px 10px; } input[type="range"] { width: 84px; } }
+</style>
+
+<div id="app">
+  <canvas id="stage" aria-label="Трёхмерная модель среднего жука"></canvas>
+  <header class="plate">
+    <h1>Средний жук</h1>
+    <p id="facts">загрузка модели…</p>
+  </header>
+  <footer class="dock">
+    <div class="controls">
+      <div class="group" role="group" aria-label="Анимация">
+        <button id="btn-walk" aria-pressed="true">Ходьба</button>
+        <button id="btn-attack" aria-pressed="false">Атака</button>
+      </div>
+      <div class="group">
+        <button id="btn-prev" class="step" aria-label="Кадр назад">‹</button>
+        <button id="btn-play" aria-pressed="false">Пауза</button>
+        <button id="btn-next" class="step" aria-label="Кадр вперёд">›</button>
+      </div>
+      <div class="group">
+        <span class="label" id="speed-label">Скорость</span>
+        <input id="speed" type="range" min="0.1" max="2" step="0.05" value="1" aria-labelledby="speed-label">
+        <span class="readout" id="speed-out" style="min-width:5ch">1.00×</span>
+      </div>
+      <label class="check"><input id="chk-ground" type="checkbox" checked> Земля движется</label>
+      <label class="check"><input id="chk-bones" type="checkbox"> Скелет</label>
+      <div class="group">
+        <button id="btn-view" aria-pressed="false">Вид как в игре</button>
+      </div>
+      <div class="readout" id="clock"><b>Walk</b> 0.00 / 0.80 с</div>
+    </div>
+  </footer>
+  <div id="status"><span id="status-text">Загружаю жука…</span><div class="bar"><i id="status-bar"></i></div></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = (s) => document.querySelector(s);
+const css = getComputedStyle(document.documentElement);
+const STAGE = new THREE.Color(css.getPropertyValue('--stage').trim());
+const SAND = new THREE.Color(css.getPropertyValue('--sand').trim());
+
+// Ground speed that matches the walk clip: each planted foot covers 0.18 units, twice per 0.8 s cycle.
+const WALK_GROUND_SPEED = 2 * 0.18 / 0.8;
+const FPS = 30;
+
+const canvas = $('#stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.82;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = STAGE;
+scene.fog = new THREE.Fog(STAGE, 4, 10);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 80);
+const VIEWS = {
+  close: { pos: new THREE.Vector3(1.55, 0.95, 1.75), target: new THREE.Vector3(0, 0.26, 0.05) },
+  game: { pos: new THREE.Vector3(2.6, 4.6, 4.4), target: new THREE.Vector3(0, 0.1, 0) },
+};
+camera.position.copy(VIEWS.close.pos);
+const orbit = new OrbitControls(camera, canvas);
+orbit.target.copy(VIEWS.close.target);
+orbit.enableDamping = true;
+orbit.minDistance = 0.8;
+orbit.maxDistance = 9;
+orbit.maxPolarAngle = Math.PI * 0.495;
+
+scene.add(new THREE.HemisphereLight(0xffe2c4, 0x3a2a22, 0.3));
+const sun = new THREE.DirectionalLight(0xfff0dc, 1.9);
+sun.position.set(1.8, 3.6, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.5, far: 9 });
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.01;
+scene.add(sun);
+
+// Sand with pebbles and faint ruts every unit, so sliding feet would be easy to spot.
+function sandTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#' + SAND.getHexString();
+  g.fillRect(0, 0, 512, 512);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * 512, y = rnd() * 512, r = 0.6 + rnd() * 2.6;
+    g.fillStyle = rnd() < 0.5 ? 'rgba(70,45,25,0.22)' : 'rgba(255,235,200,0.16)';
+    g.beginPath();
+    g.ellipse(x, y, r * 1.6, r, rnd() * 3.14, 0, 6.3);
+    g.fill();
+  }
+  g.strokeStyle = 'rgba(70,45,25,0.28)';
+  g.lineWidth = 2;
+  for (const y of [0, 256]) { g.beginPath(); g.moveTo(0, y + 1); g.lineTo(512, y + 1); g.stroke(); }
+  g.strokeStyle = 'rgba(70,45,25,0.12)';
+  g.beginPath(); g.moveTo(1, 0); g.lineTo(1, 512); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(24, 24);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(24, 24),
+  new THREE.MeshStandardMaterial({ map: sandTexture(), roughness: 0.95, metalness: 0 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+let mixer, actions = {}, current = 'Walk', playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let speed = 1, skeleton, travelled = 0;
+
+async function loadModel(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const total = +res.headers.get('content-length') || 3.3e6;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    $('#status-bar').style.width = Math.min(100, (got / total) * 100).toFixed(0) + '%';
+  }
+  const all = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const bin = atob(new TextDecoder().decode(all).trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new GLTFLoader().parseAsync(bytes.buffer, '');
+}
+
+function show(name) {
+  if (name === current) return;
+  const next = actions[name], prev = actions[current];
+  next.reset().play();
+  prev.crossFadeTo(next, name === 'Attack' ? 0.12 : 0.15, false);   // same blend times as the game's animator
+  current = name;
+  $('#btn-walk').setAttribute('aria-pressed', name === 'Walk');
+  $('#btn-attack').setAttribute('aria-pressed', name === 'Attack');
+}
+
+function setPlaying(on) {
+  playing = on;
+  $('#btn-play').textContent = on ? 'Пауза' : 'Играть';
+  $('#btn-play').setAttribute('aria-pressed', !on);
+}
+
+function step(frames) {
+  setPlaying(false);
+  advance(frames / FPS);
+}
+
+function advance(dt) {
+  mixer.update(dt);
+  if ($('#chk-ground').checked) travelled += WALK_GROUND_SPEED * dt * actions.Walk.getEffectiveWeight();
+  ground.position.z = -(((travelled % 1) + 1) % 1);     // the bug faces +Z, the ground runs back under it
+}
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  resize();
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (mixer && playing) advance(dt * speed);
+  orbit.update();
+  const dist = camera.position.distanceTo(orbit.target);
+  scene.fog.near = dist + 2.5;
+  scene.fog.far = dist + 9;
+  if (mixer) {
+    const a = actions[current], d = a.getClip().duration;
+    $('#clock').innerHTML = `<b>${current}</b> ${(a.time % d).toFixed(2)} / ${d.toFixed(2)} с`;
+  }
+  renderer.render(scene, camera);
+}
+
+async function start() {
+  frame();
+  let gltf;
+  try {
+    gltf = await loadModel('MediumBug.b64.txt');
+  } catch (e) {
+    $('#status-text').textContent = 'Не удалось загрузить модель: ' + e.message;
+    return;
+  }
+  const bug = gltf.scene;
+  let tris = 0, bones = 0;
+  bug.traverse((o) => {
+    if (o.isSkinnedMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      o.material.envMapIntensity = 0.55;
+      tris += o.geometry.index.count / 3;
+      bones = o.skeleton.bones.length;
+    }
+  });
+  scene.add(bug);
+  skeleton = new THREE.SkeletonHelper(bug);
+  skeleton.visible = false;
+  scene.add(skeleton);
+
+  mixer = new THREE.AnimationMixer(bug);
+  for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+  if (!actions.Walk || !actions.Attack) {
+    $('#status-text').textContent = 'В файле нет клипов Walk и Attack';
+    return;
+  }
+  actions.Walk.play();
+  mixer.update(0);
+  const fmt = (n) => n.toLocaleString('ru-RU');
+  $('#facts').textContent = `${fmt(tris)} треугольников · ${bones} костей · Walk ${actions.Walk.getClip().duration.toFixed(1)} с · Attack ${actions.Attack.getClip().duration.toFixed(1)} с`;
+  setPlaying(playing);
+  $('#status').hidden = true;
+}
+
+$('#btn-walk').addEventListener('click', () => show('Walk'));
+$('#btn-attack').addEventListener('click', () => show('Attack'));
+$('#btn-play').addEventListener('click', () => setPlaying(!playing));
+$('#btn-prev').addEventListener('click', () => mixer && step(-1));
+$('#btn-next').addEventListener('click', () => mixer && step(1));
+$('#speed').addEventListener('input', (e) => {
+  speed = +e.target.value;
+  $('#speed-out').textContent = speed.toFixed(2) + '×';
+});
+$('#chk-bones').addEventListener('change', (e) => { if (skeleton) skeleton.visible = e.target.checked; });
+$('#btn-view').addEventListener('click', (e) => {
+  const game = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', game);
+  const v = game ? VIEWS.game : VIEWS.close;
+  camera.position.copy(v.pos);
+  orbit.target.copy(v.target);
+});
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || !mixer) return;
+  if (e.key === '1') show('Walk');
+  else if (e.key === '2') show('Attack');
+  else if (e.key === ' ') { e.preventDefault(); setPlaying(!playing); }
+  else if (e.key === 'ArrowRight') step(1);
+  else if (e.key === 'ArrowLeft') step(-1);
+});
+
+start();
+</script>

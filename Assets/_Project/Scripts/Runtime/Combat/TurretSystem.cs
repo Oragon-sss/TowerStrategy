@@ -279,12 +279,12 @@ namespace TowerStrategy.Combat
             if (e.Dead || Flat(aim - t.Rig.Yaw.position).sqrMagnitude > range * range)
                 return false;
             float height = e.Kind.AimHeight;
-            if (TryPoint(t, pivot, e, Vector3.up * height, out aim) ||
-                TryPoint(t, pivot, e, Vector3.up * (height + e.Kind.Radius * 0.6f), out aim))
+            if (TryPoint(t, pivot, e, e.Up * height, out aim) ||
+                TryPoint(t, pivot, e, e.Up * (height + e.Kind.Radius * 0.6f), out aim))
                 return true;
 
             var w = t.Weapon;
-            if (w.SplashRadius <= 0f)
+            if (w.SplashRadius <= 0f || e.Position.y > 0.5f)   // no ground to burst on next to a flyer
                 return false;
             float reach = (w.SplashRadius + e.Kind.Radius * 0.5f) * 0.8f;
             float flat = reach * reach - height * height;
@@ -417,8 +417,8 @@ namespace TowerStrategy.Combat
                 char code;
                 if (Flat(e.AimPoint - t.Rig.Yaw.position).sqrMagnitude > range * range)
                     code = 'R';
-                else if (TryPoint(t, pivot, e, Vector3.up * e.Kind.AimHeight, out _) ||
-                         TryPoint(t, pivot, e, Vector3.up * (e.Kind.AimHeight + e.Kind.Radius * 0.6f), out _))
+                else if (TryPoint(t, pivot, e, e.Up * e.Kind.AimHeight, out _) ||
+                         TryPoint(t, pivot, e, e.Up * (e.Kind.AimHeight + e.Kind.Radius * 0.6f), out _))
                     code = '+';
                 else if (Solve(t, pivot, range, e, out _, out _))
                     code = 'S';

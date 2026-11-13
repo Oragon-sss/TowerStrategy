@@ -32,7 +32,7 @@ namespace TowerStrategy
 
             DrawHealthBars();
             DrawStatus(new Rect(16f, 16f, 400f, 360f));
-            DrawTestPanel(new Rect(width - 296f, 16f, 280f, 456f));
+            DrawTestPanel(new Rect(width - 296f, 16f, 280f, 540f));
             DrawToolbar(width);
             DrawHoverInfo();
             if (messageTime > 0f && !string.IsNullOrEmpty(message))
@@ -114,8 +114,12 @@ namespace TowerStrategy
                 AutoWaves = !AutoWaves;
             if (GUILayout.Button("+10 мелких жуков", button))
                 SpawnSmall(10);
+            if (GUILayout.Button("+3 средних жука", button))
+                SpawnMedium(3);
             if (GUILayout.Button("+1 тяжёлый жук", button))
                 SpawnHeavy(1);
+            if (GUILayout.Button("+5 летающих жуков", button))
+                SpawnFlying(5);
             if (GUILayout.Button("Убрать всех жуков", button))
                 KillAllEnemies();
             if (GUILayout.Button(Turrets.WallsBlockShots ? "Стены закрывают: вкл" : "Стены закрывают: выкл", button))

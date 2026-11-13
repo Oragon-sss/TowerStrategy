@@ -377,6 +377,8 @@ namespace TowerStrategy.EditorTools
             Set("palette.FxAlpha", FxMaterial("M_FxAlpha", false));
             Set("smallBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/SmallBug.prefab"));
             Set("heavyBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/HeavyBug.prefab"));
+            Set("mediumBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/MediumBug.prefab"));
+            Set("flyBugPrefab", AssetDatabase.LoadAssetAtPath<GameObject>(EnemyPrefabsDir + "/FlyBug.prefab"));
             AudioClip Clip(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{WeaponAudioDir}/SFX_{name}.wav");
             void SetClips(string path, string name)
             {
