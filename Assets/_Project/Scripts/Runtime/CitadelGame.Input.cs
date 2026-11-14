@@ -18,7 +18,7 @@ namespace TowerStrategy
         {
             (Key.Digit1, BuildTool.Tower), (Key.Digit2, BuildTool.Minigun), (Key.Digit3, BuildTool.Autocannon),
             (Key.Digit4, BuildTool.HeavyCannon), (Key.Digit5, BuildTool.Wall), (Key.Digit6, BuildTool.Demolish),
-            (Key.Digit7, BuildTool.RepairBay), (Key.Digit8, BuildTool.Workshop),
+            (Key.Digit7, BuildTool.RepairBay), (Key.Digit8, BuildTool.Workshop), (Key.Digit9, BuildTool.AirDefense),
         };
 
         public BuildTool Tool { get; private set; } = BuildTool.Tower;
@@ -81,6 +81,12 @@ namespace TowerStrategy
             messageTime = 3.5f;
         }
 
+        void CallWave()
+        {
+            if (CallNextWave(out var text) && text != null)
+                ShowMessage(text);
+        }
+
         void RaiseKeep()
         {
             TryRaiseKeep(out var text);
@@ -99,6 +105,8 @@ namespace TowerStrategy
                         SelectTool(tool);
                 if (keyboard.uKey.wasPressedThisFrame)
                     RaiseKeep();
+                if (keyboard.nKey.wasPressedThisFrame)
+                    CallWave();
                 if (keyboard.rKey.wasPressedThisFrame)
                     moduleRotated = !moduleRotated;
                 if (keyboard.escapeKey.wasPressedThisFrame)
@@ -139,6 +147,7 @@ namespace TowerStrategy
                 case BuildTool.Minigun:
                 case BuildTool.Autocannon:
                 case BuildTool.HeavyCannon:
+                case BuildTool.AirDefense:
                     TryBuildGun(hoverStructure, Fortress.ToGun(Tool), out text);
                     break;
                 case BuildTool.Demolish:

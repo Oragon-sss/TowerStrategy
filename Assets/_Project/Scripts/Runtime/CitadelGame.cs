@@ -12,7 +12,7 @@ namespace TowerStrategy
     public sealed partial class CitadelGame : MonoBehaviour
     {
         const float SpawnRadius = 95f;
-        const int MaxEnemies = 260;
+        const int MaxEnemies = 340;
         const float NavRefresh = 0.5f;   // the path field follows wall damage at most this often
 
         [SerializeField] CitadelPalette palette = new();
@@ -28,13 +28,15 @@ namespace TowerStrategy
         public int Kills { get; private set; }
         public bool GameOver { get; private set; }
         public int WaveNumber { get; private set; }
-        public bool AutoWaves = true;
+        public bool AutoWaves = true;     // the wave director runs (tests switch it off)
         public bool GunsEnabled = true;   // test switch
+        public int StartTowers = 2;       // minigun towers the game opens with (1 = west only, for older tests)
         public int EnemyCount => enemies.Alive.Count;
         public IReadOnlyList<BuildJob> Jobs => construction.Jobs;
         public ConstructionSystem Construction => construction;
         public TurretSystem Turrets => turrets;
         public NavField Nav => nav;
+        public NavField ClimbNav => climbNav;
         public IReadOnlyList<EnemyAgent> Enemies => enemies.Alive;
         public ModuleRig GunRig(Structure tower) => view.Gun(tower);
         public int RepairDrones => drones.RepairDrones;
@@ -47,10 +49,9 @@ namespace TowerStrategy
         DroneSystem drones;
         FortressDressing dressing;
         FxSystem fx;
-        NavField nav;
+        NavField nav, climbNav;
         EnemyKind smallKind, mediumKind, heavyKind, flyKind;
         Transform runtimeRoot;
-        float waveTimer = 5f;
         int navVersion = -1;
         float navTimer;
         bool navDamaged;
@@ -80,6 +81,7 @@ namespace TowerStrategy
             view = new FortressView(fortressRoot, palette, Fortress);
             construction = new ConstructionSystem();
             nav = new NavField();
+            climbNav = new NavField();
             fx = new FxSystem(fxRoot, palette.FxAdditive, palette.FxAlpha);
             enemies = new EnemySystem(enemyRoot);
             enemies.Killed += OnKilled;
@@ -87,38 +89,48 @@ namespace TowerStrategy
             drones = new DroneSystem(Child("Drones"), palette, fx);
             dressing = new FortressDressing(Child("Dressing"), palette);
 
-            // The starting defence: one finished tower with a minigun west of the keep.
-            var tower = Fortress.Add(StructureKind.Tower, Fortress.ToCell(-8f), Fortress.ToCell(-1f), Fortress.TowerSize, Fortress.TowerSize, 1);
-            view.AddLevel(tower);
-            view.SetTop(tower, tower.Top);
-            Fortress.Finish(tower);
-            tower.Gun = ModuleType.Minigun;
-            tower.GunBuilt = true;
-            turrets.Add(tower, view.AddGun(tower, tower.Gun));
+            // The starting defence: a finished tower with a minigun on each side of the keep, west and east, so
+            // nothing can sit unseen behind the keep in the first wave.
+            float[] startTowerX = { -8f, 5f };
+            for (int i = 0; i < StartTowers && i < startTowerX.Length; i++)
+            {
+                float x = startTowerX[i];
+                var tower = Fortress.Add(StructureKind.Tower, Fortress.ToCell(x), Fortress.ToCell(-1f), Fortress.TowerSize, Fortress.TowerSize, 1);
+                view.AddLevel(tower);
+                view.SetTop(tower, tower.Top);
+                Fortress.Finish(tower);
+                tower.Gun = ModuleType.Minigun;
+                tower.GunBuilt = true;
+                turrets.Add(tower, view.AddGun(tower, tower.Gun));
+            }
 
             Metal = startMetal;
             smallKind = new EnemyKind
             {
-                Name = "Рядовой жук", Prefab = smallBugPrefab, MaxHealth = 30f, Armor = 0f, Speed = 4.5f, Radius = 1f,
+                Name = "Рядовой жук", Prefab = smallBugPrefab, Role = EnemyRole.Brawler, AggroRadius = 7f,
+                MaxHealth = 30f, Armor = 0f, Speed = 4.5f, Radius = 1f,
                 Damage = 5f, AttackInterval = 0.9f, AimHeight = 0.7f, WalkAnimSpeed = 1.4f, Reward = 3,
                 DeathColor = new Color(0.85f, 0.25f, 0.3f, 0.8f),
             };
             heavyKind = new EnemyKind
             {
-                Name = "Тяжёлый жук", Prefab = heavyBugPrefab, MaxHealth = 900f, Armor = 5f, Speed = 1.6f, Radius = 2.1f,
-                Damage = 60f, AttackInterval = 1.25f, AimHeight = 1.5f, WalkAnimSpeed = 1f, Reward = 35,
+                Name = "Тяжёлый жук", Prefab = heavyBugPrefab, Role = EnemyRole.Ram,
+                MaxHealth = 1100f, Armor = 5f, Speed = 1.6f, Radius = 2.1f,
+                Damage = 60f, AttackInterval = 1.25f, AimHeight = 1.5f, WalkAnimSpeed = 1f, Reward = 40,
                 DeathColor = new Color(0.8f, 0.45f, 0.3f, 0.8f),
             };
-            // Walk clip at 1x covers 1.35 m/s at the prefab's scale of 3, so 2.7 m/s needs it twice as fast.
+            // Walk clip at 1x covers 1.35 m/s at the prefab's scale of 3, so 3.2 m/s needs it 2.4 times as fast.
             mediumKind = new EnemyKind
             {
-                Name = "Средний жук", Prefab = mediumBugPrefab, MaxHealth = 220f, Armor = 2f, Speed = 2.7f, Radius = 1.45f,
-                Damage = 20f, AttackInterval = 1f, AimHeight = 0.95f, WalkAnimSpeed = 2f, Reward = 12,
+                Name = "Средний жук", Prefab = mediumBugPrefab, Role = EnemyRole.Climber,
+                MaxHealth = 200f, Armor = 3f, Speed = 3.2f, Radius = 1.45f,
+                Damage = 20f, AttackInterval = 1f, AimHeight = 0.95f, WalkAnimSpeed = 2.4f, Reward = 12,
                 DeathColor = new Color(0.85f, 0.4f, 0.25f, 0.8f),
             };
             flyKind = new EnemyKind
             {
-                Name = "Летающий жук", Prefab = flyBugPrefab, MaxHealth = 60f, Armor = 0f, Speed = 7f, Radius = 1f,
+                Name = "Летающий жук", Prefab = flyBugPrefab, Role = EnemyRole.Harasser,
+                MaxHealth = 60f, Armor = 0f, Speed = 7f, Radius = 1f,
                 Damage = 8f, AttackInterval = 0.9f, AimHeight = 0.45f, Reward = 6, Flying = true,
                 CruiseHeight = 9f, DiveSpeed = 13f,
                 DeathColor = new Color(0.8f, 0.3f, 0.45f, 0.8f),
@@ -135,7 +147,7 @@ namespace TowerStrategy
 
         public void Tick(float dt)
         {
-            if (!GameOver)
+            if (!GameOver && !Victory)
             {
                 UpdateWorkshops();
                 UpdateBlockedJobs();
@@ -146,7 +158,7 @@ namespace TowerStrategy
             RefreshNav(dt);
             dressing.Refresh(Fortress);
             view.Tick(dt);
-            enemies.Tick(dt, Fortress, nav, Damage, false);
+            enemies.Tick(dt, Fortress, nav, climbNav, Damage, false);
             if (!GameOver && GunsEnabled)
                 turrets.Tick(dt, Fortress, enemies);
             fx.Tick(dt);
@@ -159,6 +171,7 @@ namespace TowerStrategy
             if (navVersion == Fortress.Version && !(navDamaged && navTimer <= 0f))
                 return;
             nav.Rebuild(Fortress);
+            climbNav.Rebuild(Fortress, true);
             navVersion = Fortress.Version;
             navDamaged = false;
             navTimer = NavRefresh;
@@ -552,6 +565,7 @@ namespace TowerStrategy
             float size = Mathf.Max(s.SizeX, s.SizeZ);
             fx.Burst(at, new Color(3f, 1.4f, 0.5f, 1f), size * 0.6f, size * 2.2f, 0.4f, true);
             fx.Burst(at, RubbleColor, size, size * 3f, 0.9f, false);
+            StructuresLost++;
             if (s.Kind == StructureKind.Keep)
             {
                 GameOver = true;
@@ -570,30 +584,12 @@ namespace TowerStrategy
         void OnKilled(EnemyAgent e)
         {
             Kills++;
+            lastKill = waveClock;
             Metal += e.Kind.Reward;
             fx.Burst(e.AimPoint, e.Kind.DeathColor, e.Kind.Radius * 0.6f, e.Kind.Radius * 2.2f, 0.5f, false);
         }
 
-        // ---------- test waves ----------
-
-        void TickWaves(float dt)
-        {
-            if (!AutoWaves)
-                return;
-            waveTimer -= dt;
-            if (waveTimer > 0f)
-                return;
-            WaveNumber++;
-            waveTimer = 9f;
-            float angle = Random.value * 360f;
-            SpawnGroup(smallKind, 4 + WaveNumber, angle);
-            if (WaveNumber % 2 == 0)
-                SpawnGroup(mediumKind, 1 + WaveNumber / 5, angle - 25f);
-            if (WaveNumber % 3 == 0)
-                SpawnGroup(flyKind, 2 + WaveNumber / 4, angle + Random.Range(-60f, 60f));
-            if (WaveNumber % 4 == 0)
-                SpawnGroup(heavyKind, 1 + WaveNumber / 12, angle + 40f);
-        }
+        // ---------- test spawning (the waves themselves are in CitadelGame.Waves.cs) ----------
 
         public void SpawnSmall(int count, float distance = SpawnRadius, float? angle = null) =>
             SpawnGroup(smallKind, count, angle ?? Random.value * 360f, distance);

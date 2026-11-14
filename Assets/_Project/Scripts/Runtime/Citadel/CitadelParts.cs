@@ -32,6 +32,12 @@ namespace TowerStrategy.Citadel
         public Vector3 BarrelRest;
         public float MuzzleDistance;
         public float PivotForward;   // trunnions sit this far in front of the turning axis
+
+        // Missile launcher only: tube mouths (parallel to the bore axis, forward = launch direction), the missile
+        // noses showing in them while loaded, and the search radar that spins on its mast.
+        public Transform[] Tubes = Array.Empty<Transform>();
+        public GameObject[] Loaded = Array.Empty<GameObject>();
+        public Transform Radar;
     }
 
     // Builds citadel pieces from bevelled primitives in the style of the concept sheets:
@@ -50,6 +56,7 @@ namespace TowerStrategy.Citadel
             ModuleType.Minigun => new Vector3(0f, 0.82f, 0.42f),
             ModuleType.Autocannon => new Vector3(0f, 0.85f, 0.35f),
             ModuleType.HeavyCannon => new Vector3(0f, 1.08f, 0.3f),
+            ModuleType.AirDefense => new Vector3(0f, 0.95f, 0f),
             _ => Vector3.zero,
         };
 
@@ -146,6 +153,7 @@ namespace TowerStrategy.Citadel
                 case ModuleType.Minigun: Minigun(rig, p); break;
                 case ModuleType.Autocannon: Autocannon(rig, p); break;
                 case ModuleType.HeavyCannon: HeavyCannon(rig, p); break;
+                case ModuleType.AirDefense: AirDefense(rig, p); break;
             }
             rig.MuzzleDistance = rig.Pitch.InverseTransformPoint(rig.Muzzle.position).z;
             return rig;
@@ -247,6 +255,81 @@ namespace TowerStrategy.Citadel
             rig.Barrel = barrel;
             rig.BarrelRest = barrel.localPosition;
             rig.Muzzle = Group(barrel, "Muzzle", new Vector3(0f, 0f, 3.07f));
+        }
+
+        // Air defence: a six-tube missile container on a yoke, a fire-control dish on its roof looking along the
+        // tubes, and a search radar spinning on a mast behind it. The trunnions sit near the container's rear and
+        // the mast stands far enough back that the container can rise to 85° past the turning antenna.
+        static void AirDefense(ModuleRig rig, CitadelPalette p)
+        {
+            Transform yaw = rig.Yaw, pitch = rig.Pitch;
+            Part(yaw, Cyl(0.66f, 0.16f), p.Frame, new Vector3(0f, 0.08f, 0f));
+            Part(yaw, Box(1.5f, 0.12f, 1.2f, 0.04f), p.Panel, new Vector3(0f, 0.22f, 0f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Part(yaw, Box(0.16f, 0.9f, 0.55f, 0.06f), p.Frame, new Vector3(s * 0.74f, 0.7f, 0f));
+                Part(yaw, Box(0.18f, 0.14f, 0.57f, 0.04f), p.Trim, new Vector3(s * 0.74f, 1.12f, 0f));
+                Part(yaw, Box(0.2f, 0.3f, 0.44f, 0.07f), p.Trim, new Vector3(s * 0.75f, 0.43f, 0.6f));
+            }
+            // Search radar: bracket, mast, spinning antenna panel tilted back.
+            Part(yaw, Box(0.32f, 0.16f, 0.5f, 0.05f), p.Frame, new Vector3(0f, 0.26f, -0.78f));
+            Part(yaw, Cyl(0.075f, 1.5f), p.Frame, new Vector3(0f, 0.95f, -0.95f));
+            Part(yaw, Cyl(0.13f, 0.1f), p.Trim, new Vector3(0f, 1.62f, -0.95f));
+            var radar = Group(yaw, "Radar", new Vector3(0f, 1.68f, -0.95f));
+            Part(radar, Cyl(0.1f, 0.14f), p.Frame, new Vector3(0f, 0.07f, 0f));
+            var dish = Group(radar, "Antenna", new Vector3(0f, 0.28f, 0f));
+            dish.localRotation = Quaternion.Euler(-15f, 0f, 0f);
+            Part(dish, Box(1.0f, 0.4f, 0.08f, 0.03f), p.Panel, Vector3.zero);
+            Part(dish, Box(1.04f, 0.06f, 0.12f, 0.02f), p.Trim, new Vector3(0f, 0.22f, 0f));
+            Part(dish, Box(1.04f, 0.06f, 0.12f, 0.02f), p.Trim, new Vector3(0f, -0.22f, 0f));
+            Part(dish, Box(0.8f, 0.05f, 0.03f, 0.01f), p.Glow, new Vector3(0f, 0.05f, 0.05f));
+            Part(dish, Box(0.8f, 0.05f, 0.03f, 0.01f), p.Glow, new Vector3(0f, -0.07f, 0.05f));
+            Part(dish, Box(0.14f, 0.3f, 0.14f, 0.04f), p.Frame, new Vector3(0f, -0.12f, -0.08f));
+            rig.Radar = radar;
+
+            // Container with six tubes.
+            Part(pitch, Box(1.2f, 0.74f, 1.95f, 0.08f), p.Panel, new Vector3(0f, 0f, 0.5f));
+            Part(pitch, Box(1.24f, 0.78f, 0.12f, 0.04f), p.Trim, new Vector3(0f, 0f, 0.02f));
+            Part(pitch, Box(1.24f, 0.78f, 0.12f, 0.04f), p.Trim, new Vector3(0f, 0f, 1.12f));
+            Part(pitch, Box(1.0f, 0.52f, 0.06f, 0.02f), p.Frame, new Vector3(0f, 0f, -0.48f));
+            Part(pitch, Box(1.16f, 0.7f, 0.05f, 0.02f), p.Frame, new Vector3(0f, 0f, 1.47f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Part(pitch, Cyl(0.17f, 0.14f), p.Frame, new Vector3(s * 0.66f, 0f, 0f), AlongX);
+                Part(pitch, Cyl(0.08f, 0.15f), p.Glow, new Vector3(s * 0.66f, 0f, 0f), AlongX);
+            }
+            // Fire-control dish on the roof, looking along the tubes.
+            Part(pitch, Box(0.34f, 0.16f, 0.32f, 0.05f), p.Frame, new Vector3(0f, 0.45f, 0.2f));
+            Part(pitch, MeshFactory.Frustum(0.07f, 0.22f, 0.12f), p.Panel, new Vector3(0f, 0.5f, 0.42f), AlongZ);
+            Part(pitch, MeshFactory.Sphere(0.08f), p.Glow, new Vector3(0f, 0.5f, 0.5f));
+
+            rig.Tubes = new Transform[6];
+            rig.Loaded = new GameObject[6];
+            for (int i = 0; i < 6; i++)
+            {
+                var at = new Vector3((i % 3 - 1) * 0.36f, i < 3 ? 0.18f : -0.18f, 1.5f);
+                Part(pitch, Cyl(0.15f, 0.06f), p.Frame, at - Vector3.forward * 0.02f, AlongZ);
+                var nose = Group(pitch, "Missile" + i, at);
+                Part(nose, Cyl(0.1f, 0.05f), p.Panel, new Vector3(0f, 0f, -0.01f), AlongZ);
+                Part(nose, MeshFactory.Frustum(0.1f, 0.02f, 0.24f), p.Trim, new Vector3(0f, 0f, 0.12f), AlongZ);
+                rig.Loaded[i] = nose.gameObject;
+                rig.Tubes[i] = Group(pitch, "Tube" + i, at);
+            }
+            rig.Muzzle = Group(pitch, "Muzzle", new Vector3(0f, 0f, 1.5f));
+        }
+
+        // A guided missile in flight: white body, orange nose, four fins; origin at its middle, forward = flight.
+        public static GameObject Missile(Transform parent, CitadelPalette p)
+        {
+            var t = new GameObject("Missile").transform;
+            t.SetParent(parent, false);
+            Part(t, Cyl(0.09f, 0.9f), p.Panel, Vector3.zero, AlongZ);
+            Part(t, MeshFactory.Frustum(0.09f, 0.015f, 0.26f), p.Trim, new Vector3(0f, 0f, 0.58f), AlongZ);
+            Part(t, Cyl(0.095f, 0.06f), p.Trim, new Vector3(0f, 0f, -0.2f), AlongZ);
+            for (int i = 0; i < 4; i++)
+                Part(t, Box(0.02f, 0.3f, 0.22f, 0.008f), p.Frame, Quaternion.Euler(0f, 0f, 45f + i * 90f) * new Vector3(0f, 0.15f, 0f) + new Vector3(0f, 0f, -0.36f),
+                    Quaternion.Euler(0f, 0f, 45f + i * 90f));
+            return t.gameObject;
         }
 
         // A balcony belt round an upper keep storey; origin at the storey's bottom.

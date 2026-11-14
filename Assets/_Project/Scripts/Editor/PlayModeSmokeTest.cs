@@ -25,6 +25,8 @@ namespace TowerStrategy.EditorTools
         public static void RunFromCommandLine()
         {
             SessionState.SetBool(Flag, true);
+            Combat.WeaponSounds.Muted = true;   // tests run in the background and must stay silent
+            AudioListener.volume = 0f;
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/Arena.unity");
             Hook();
             EditorApplication.EnterPlaymode();
@@ -58,6 +60,8 @@ namespace TowerStrategy.EditorTools
                 Finish(false, "timed out");
             if (!EditorApplication.isPlaying)
                 return;
+            Combat.WeaponSounds.Muted = true;
+            AudioListener.volume = 0f;
             var game = Object.FindAnyObjectByType<CitadelGame>();
             if (game == null || game.Fortress == null)
                 return;
@@ -75,7 +79,8 @@ namespace TowerStrategy.EditorTools
                     Check(game.TryBuildWallPath(stroke, out var msg), "wall stroke: " + msg);
                     wallsExpected = Count(f, StructureKind.Wall);
                     Check(game.TryBuildTower(Fortress.ToCell(-10.5f), Fortress.ToCell(7.5f), out msg), "tower beside the wall: " + msg);
-                    Check(game.TryBuildModule(StructureKind.RepairBay, Fortress.ToCell(4f), Fortress.ToCell(0f), false, out msg), "repair bay: " + msg);
+                    Check(game.TryBuildTower(Fortress.ToCell(8.5f), Fortress.ToCell(-8.5f), out msg), "tower for the air defence: " + msg);
+                    Check(game.TryBuildModule(StructureKind.RepairBay, Fortress.ToCell(0f), Fortress.ToCell(-4f), false, out msg), "repair bay: " + msg);
                     Next();
                     break;
                 case 1:
@@ -97,6 +102,7 @@ namespace TowerStrategy.EditorTools
                     Check(game.Jobs.Count == 0, $"build queue stuck with {game.Jobs.Count} jobs");
                     Check(built == wallsExpected && built > 15, $"walls finished {built} of {wallsExpected}");
                     Check(game.TryBuildGun(f.At(new Vector3(-10.5f, 0f, 7.5f)), ModuleType.Autocannon, out var gunMsg), "gun on the new tower: " + gunMsg);
+                    Check(game.TryBuildGun(f.At(new Vector3(8.5f, 0f, -8.5f)), ModuleType.AirDefense, out gunMsg), "air defence on its tower: " + gunMsg);
                     game.SpawnSmall(12, 30f, 270f);
                     Next();
                     break;
@@ -105,7 +111,17 @@ namespace TowerStrategy.EditorTools
                         break;
                     // A bug or two may end up behind the keep, out of sight of the two guns: that is layout, not a fault.
                     Check(game.Jobs.Count == 0 && game.Kills >= 9, $"battle: jobs {game.Jobs.Count}, bugs left {game.EnemyCount}, kills {game.Kills}");
-                    Finish(errors.Count == 0, errors.Count == 0 ? $"walls {wallsExpected} m built, {game.Kills} of 12 bugs killed, no errors" : $"{errors.Count} console errors, first: {errors[0]}");
+                    game.KillAllEnemies();
+                    // A swarm of flyers once the air defence stands: missiles, proximity bursts, fragments.
+                    game.SpawnFlying(8, 45f, 135f);
+                    Next();
+                    break;
+                case 3:
+                    if (game.EnemyCount > 0 && Time.time - stepTime < 40f)
+                        break;
+                    var missiles = game.Turrets.Missiles;
+                    Check(missiles.Launched > 0 && missiles.Bursts > 0, $"air defence: launched {missiles.Launched}, bursts {missiles.Bursts}");
+                    Finish(errors.Count == 0, errors.Count == 0 ? $"walls {wallsExpected} m built, {game.Kills} bugs killed, {missiles.Launched} missiles, {missiles.Bursts} bursts, no errors" : $"{errors.Count} console errors, first: {errors[0]}");
                     break;
             }
         }

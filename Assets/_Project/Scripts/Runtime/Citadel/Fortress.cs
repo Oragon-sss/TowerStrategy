@@ -3,9 +3,9 @@ using UnityEngine;
 
 namespace TowerStrategy.Citadel
 {
-    public enum ModuleType { None, Minigun, Autocannon, HeavyCannon }
+    public enum ModuleType { None, Minigun, Autocannon, HeavyCannon, AirDefense }
 
-    public enum BuildTool { None, Tower, Minigun, Autocannon, HeavyCannon, Wall, RepairBay, Workshop, Demolish }
+    public enum BuildTool { None, Tower, Minigun, Autocannon, HeavyCannon, Wall, RepairBay, Workshop, Demolish, AirDefense }
 
     public enum StructureKind { Keep, Tower, Wall, RepairBay, Workshop }
 
@@ -93,19 +93,20 @@ namespace TowerStrategy.Citadel
         {
             StructureKind.Keep => 1500f + 500f * levels,
             StructureKind.Tower => 250f + 150f * levels,
-            StructureKind.Wall => 150f,
+            StructureKind.Wall => 200f,
             _ => 500f,
         };
 
         public static int TowerCost(int level) => 30 + 20 * level;
         public static int KeepCost(int level) => 150 * level;
-        public const int WallCost = 8;   // per metre
+        public const int WallCost = 6;   // per metre
 
         public static int GunCost(ModuleType type) => type switch
         {
             ModuleType.Minigun => 70,
             ModuleType.Autocannon => 90,
             ModuleType.HeavyCannon => 140,
+            ModuleType.AirDefense => 160,
             _ => 0,
         };
 
@@ -116,6 +117,7 @@ namespace TowerStrategy.Citadel
             BuildTool.Minigun => ModuleType.Minigun,
             BuildTool.Autocannon => ModuleType.Autocannon,
             BuildTool.HeavyCannon => ModuleType.HeavyCannon,
+            BuildTool.AirDefense => ModuleType.AirDefense,
             _ => ModuleType.None,
         };
 
@@ -124,6 +126,7 @@ namespace TowerStrategy.Citadel
             ModuleType.Minigun => "Миниган",
             ModuleType.Autocannon => "Автопушка",
             ModuleType.HeavyCannon => "Тяжёлая пушка",
+            ModuleType.AirDefense => "ПВО",
             _ => "",
         };
 

@@ -13,6 +13,7 @@ namespace TowerStrategy.Citadel
     {
         const int N = Fortress.Size;
         public const float CostPerHealth = 0.35f;   // metres of detour one point of a structure's health is worth
+        public const float ClimbCost = 6f;          // a climber crosses a metre of wall as if it were this long
 
         public readonly float[,] Dist = new float[N, N];
         readonly Vector2[,] flow = new Vector2[N, N];
@@ -22,7 +23,8 @@ namespace TowerStrategy.Citadel
         int[] heapCell = new int[N * N * 2];
         int heapCount;
 
-        public void Rebuild(Fortress f)
+        // climbers: walls are ground that takes a little longer to cross (they go over), not something to gnaw.
+        public void Rebuild(Fortress f, bool climbers = false)
         {
             heapCount = 0;
             for (int x = 0; x < N; x++)
@@ -36,7 +38,7 @@ namespace TowerStrategy.Citadel
                     continue;
                 if (s.Kind != StructureKind.Keep)
                 {
-                    cost[x, z] = 1f + s.Health * CostPerHealth;
+                    cost[x, z] = climbers && s.Kind == StructureKind.Wall ? ClimbCost : 1f + s.Health * CostPerHealth;
                     continue;
                 }
                 Dist[x, z] = 0f;

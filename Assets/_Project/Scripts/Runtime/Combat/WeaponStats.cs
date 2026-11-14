@@ -9,6 +9,7 @@ namespace TowerStrategy.Combat
         Crowd,     // minigun: pours fire into the thickest crowd nobody else is hosing down
         Precise,   // autocannon: one aimed round per bug, picks off stragglers, never doubles up
         Heavy,     // heavy cannon: armoured and tough bugs first, starts focus fire
+        Swarm,     // air defence: guided missiles at the densest swarm of flyers in the air
     }
 
     // Tuning of one gun. Angles are in degrees, elevation is positive when the barrel looks up.
@@ -30,6 +31,18 @@ namespace TowerStrategy.Combat
         public float AimTolerance;       // fires only when the barrel is this close to the lead point
         public float Recoil;             // how far the barrel kicks back, m
         public float SpinUp;             // seconds to spin the barrel cluster up; 0 = no rotating barrels
+
+        // Guided missiles (air defence only, see MissileSystem).
+        public bool AirOnly;             // takes only flyers that are in the air
+        public int Magazine;             // missiles in the launcher's tubes
+        public float ReloadTime;         // seconds to reload one tube
+        public float LaunchSpeed;        // speed leaving the tube; the motor brings it up to ProjectileSpeed
+        public float BoostTime;          // seconds of motor burn
+        public float GuideDelay;         // flies straight out of the tube this long before it starts steering
+        public float TurnRate;           // degrees per second the seeker can turn it
+        public float ArmTime;            // fuse is safe this long, so it never bursts next to its own launcher
+        public float FuseRadius;         // proximity fuse: bursts when any flyer comes this close
+        public float Lifetime;           // self-destructs after this
 
         public float TracerLength, TracerWidth;
         public Color TracerColor;
@@ -78,11 +91,26 @@ namespace TowerStrategy.Combat
             FlashSize = 2f, ImpactSize = 2.6f,
         };
 
+        // Air defence: a six-tube launcher with a search radar. Missiles leave the tube along the launcher axis,
+        // then steer to the swarm; the proximity fuse bursts them next to the flyers without a direct hit, and the
+        // fragments hurt every bug in the blast (full damage at the centre, SplashFraction at the edge).
+        // Ignores bugs on the ground and flyers clinging to a structure.
+        public static readonly WeaponDef AirDefense = new()
+        {
+            Type = ModuleType.AirDefense, Role = TargetRole.Swarm, AirOnly = true,
+            BaseRange = 42f, Interval = 0.35f, Damage = 45f, SplashRadius = 4.5f, SplashFraction = 0.45f,
+            ProjectileSpeed = 46f, LaunchSpeed = 16f, BoostTime = 0.5f, GuideDelay = 0.15f, TurnRate = 240f,
+            ArmTime = 0.3f, FuseRadius = 2.2f, Lifetime = 3.2f, Magazine = 6, ReloadTime = 1.2f,
+            YawSpeed = 140f, PitchSpeed = 90f, MinElevation = -5f, MaxElevation = 85f, AimTolerance = 12f,
+            FlashSize = 1.4f, ImpactSize = 4.5f, TracerColor = new Color(4f, 2f, 0.7f, 1f),
+        };
+
         public static WeaponDef Get(ModuleType type) => type switch
         {
             ModuleType.Minigun => Minigun,
             ModuleType.Autocannon => Autocannon,
             ModuleType.HeavyCannon => HeavyCannon,
+            ModuleType.AirDefense => AirDefense,
             _ => null,
         };
 
@@ -97,7 +125,7 @@ namespace TowerStrategy.Combat
         public static float DeadZone(ModuleType type, int height)
         {
             var w = Get(type);
-            if (w == null)
+            if (w == null || w.AirOnly)   // nothing on the ground to miss
                 return 0f;
             float forward = CitadelParts.PivotOffset(type).z;
             float roofEdge = Mathf.Atan2(CitadelParts.PivotHeight(type), CitadelCover.ColumnHalf - forward) * Mathf.Rad2Deg;

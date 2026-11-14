@@ -14,6 +14,10 @@ namespace TowerStrategy.Combat
         public AudioClip MinigunLoop;
         public AudioClip MinigunStop;
 
+        // Automated tests and balance runs switch all gun sound off: they run the game in the background and
+        // must stay silent. Guns created while this is set get no audio sources at all.
+        public static bool Muted;
+
         public const float AutocannonVolume = 0.55f;
         public const float HeavyCannonVolume = 1f;
         public const float MinigunVolume = 0.45f;

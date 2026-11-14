@@ -18,6 +18,7 @@ namespace TowerStrategy.EditorTools
     {
         const float Dt = 1f / 30f;
         static readonly ModuleType[] Guns = { ModuleType.Minigun, ModuleType.Autocannon, ModuleType.HeavyCannon };
+        static readonly ModuleType[] AllGuns = { ModuleType.Minigun, ModuleType.Autocannon, ModuleType.HeavyCannon, ModuleType.AirDefense };
 
         public static void RunFromCommandLine()
         {
@@ -37,12 +38,16 @@ namespace TowerStrategy.EditorTools
 
         static void Run(string shots)
         {
+            Combat.WeaponSounds.Muted = true;   // tests run in the background and must stay silent
+            AudioListener.volume = 0f;
             ArenaBuilder.Build();
             CheckAimGeometry();
             CheckDiagonalWalls();
             GunShowcase(shots);
             var game = Object.FindAnyObjectByType<CitadelGame>() ?? throw new InvalidOperationException("CitadelGame not in scene");
+            game.StartTowers = 1;   // these tests were laid out around the single west tower
             game.Init();
+            WavesTest(game);
             game.AutoWaves = false;
             game.AddMetal(20000);
             var f = game.Fortress;
@@ -80,6 +85,8 @@ namespace TowerStrategy.EditorTools
             BugInTheWayTest(game);
             ModuleTest(game, west, shots);
             NewBugsTest(game, shots);
+            AirDefenseTest(game, shots);
+            RolesTest(game);
             CrowdBenchmark(game, false);
             CrowdBenchmark(game, true);
 
@@ -215,6 +222,107 @@ namespace TowerStrategy.EditorTools
             Expect(game.Jobs[0].Progress < 0.01f && !game.Jobs[0].Attended, "building waits for the drone to arrive", $"progress {game.Jobs[0].Progress:0.00}");
             FinishJobs(game);
             Expect(game.TryDemolish(f.At(new Vector3(-14.5f, 0f, -10.5f)), out msg), "clear the far tower", msg);
+            foreach (var st in f.Structures)   // the bugs gnawed at whatever was nearest
+                game.Repair(st, st.MaxHealth);
+        }
+
+        // The wave director: a countdown first, calling the wave early pays, the wave brings what the plan says,
+        // and clearing it pays the bonus and starts the pause.
+        static void WavesTest(CitadelGame game)
+        {
+            game.WaveSeed = 5;
+            Expect(!game.WaveActive && game.WaveNumber == 0 && Mathf.Approximately(game.Countdown, CitadelGame.FirstPrepTime),
+                "the game opens with a countdown to wave 1", $"{game.Countdown:0} s");
+            Simulate(game, 10f);
+            Expect(game.Countdown < CitadelGame.FirstPrepTime - 9f && game.EnemyCount == 0, "the countdown runs and no bugs come yet", $"{game.Countdown:0.0} s left");
+            int metal = game.Metal, early = game.EarlyCallBonus;
+            Expect(game.CallNextWave(out _) && game.Metal == metal + early && early >= 90, "calling the wave early pays for the seconds saved", $"+{early} metal");
+            Simulate(game, 0.2f);
+            Expect(game.WaveActive && game.WaveNumber == 1, "wave 1 starts", "");
+            Simulate(game, 8f);
+            Expect(game.EnemyCount == 18 && game.BugsLeftToSpawn == 0, "wave 1 brings its 18 small bugs", $"{game.EnemyCount} on the field");
+            metal = game.Metal;
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            int earned = game.Metal - metal;
+            Expect(!game.WaveActive && earned == 18 * 3 + CitadelGame.ClearBonus(1) && Mathf.Abs(game.Countdown - CitadelGame.PauseTime) < 1f,
+                "clearing the wave pays for the kills and the bonus, and the pause begins", $"+{earned} metal, {game.Countdown:0} s to wave 2");
+            Expect(CitadelGame.Plan.Length == CitadelGame.WaveCount, "eight waves are planned", "");
+        }
+
+        // What each kind of bug goes for.
+        static void RolesTest(CitadelGame game)
+        {
+            var f = game.Fortress;
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            game.GunsEnabled = false;
+            UnityEngine.Random.InitState(31);
+
+            // Climbers: a long wall across the way from the south (walking round its end would take longer than
+            // going over). Medium bugs climb it and leave it standing.
+            var from = new Vector2Int(C(-14.5f), C(-13.5f));
+            var to = new Vector2Int(C(14.5f), C(-13.5f));
+            Expect(game.TryBuildWall(from, to, out var msg), "a wall in the way of the medium bugs", msg);
+            FinishJobs(game);
+            int walls = Count(f, StructureKind.Wall);
+            game.SpawnMedium(3, 22f, 180f);
+            bool onTop = false;
+            for (float t = 0f; t < 20f; t += Dt)
+            {
+                game.Tick(Dt);
+                foreach (var e in game.Enemies)
+                    onTop |= e.Position.y > 2f;
+            }
+            int crossed = 0;
+            foreach (var e in game.Enemies)
+                if (e.Position.z > -12f && e.Position.y < 0.1f)
+                    crossed++;
+            Expect(onTop && crossed >= 2 && Count(f, StructureKind.Wall) == walls, "medium bugs climb over a wall and leave it standing",
+                $"{crossed} of 3 across, wall intact");
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+
+            // Rams: a heavy bug makes for the nearest wall or tower and batters it down.
+            game.SpawnHeavy(1, 22f, 180f);
+            float waited = 0f;
+            while (waited < 60f && Count(f, StructureKind.Wall) == walls)
+            {
+                game.Tick(Dt);
+                waited += Dt;
+            }
+            Expect(Count(f, StructureKind.Wall) < walls, "a heavy bug rams down the wall in front of it", $"after {waited:0.0} s");
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            foreach (var c in Fortress.WallLine(from, to))
+                if (f.At(c.x, c.y) is { Kind: StructureKind.Wall } metre)
+                    game.TryDemolish(metre, out _);
+
+            // Harassers: flyers go for towers with guns, and a gun with flyers on its tower fires slower.
+            game.SpawnFlying(5, 30f, 0f);
+            Simulate(game, 12f);
+            int onGuns = 0;
+            foreach (var e in game.Enemies)
+                if (e.Flight == FlightState.Attack && e.Target is { Kind: StructureKind.Tower, GunBuilt: true })
+                    onGuns++;
+            game.GunsEnabled = true;
+            game.Tick(Dt);
+            int jammed = 0;
+            foreach (var st in f.Structures)
+                if (st.Kind == StructureKind.Tower && st.GunBuilt)
+                    jammed += game.Turrets.Jammers(st);
+            Expect(onGuns >= 3 && jammed == onGuns, "flyers go for towers with guns and get in the guns' way", $"{onGuns} of 5 on gun towers, {jammed} counted as jamming");
+
+            // The heavy cannon leaves flyers alone.
+            int HeavyShots() => game.Turrets.Stats.TryGetValue(ModuleType.HeavyCannon, out var hs) ? hs.Shots : 0;
+            int before = HeavyShots();
+            game.SpawnFlying(6, 40f, 0f);
+            Simulate(game, 6f);
+            Expect(HeavyShots() == before, "the heavy cannon does not shoot at flyers", $"{HeavyShots() - before} shots");
+            game.KillAllEnemies();
+            Simulate(game, 0.5f);
+            foreach (var st in f.Structures)
+                game.Repair(st, st.MaxHealth);
         }
 
         // Keep modules: they must grow from the keep, the keep level limits their number, the workshop adds a
@@ -252,6 +360,73 @@ namespace TowerStrategy.EditorTools
         // Medium bugs walk and gnaw like the others. Flyers cross the territory in the air, dive at the nearest
         // structure and hold on: hanging on the side of a tower or the keep, or standing on the ground in front of a
         // wall. When their target falls they take off and look for another; the guns can shoot them in the air.
+        // The missile launcher ignores bugs on the ground, fires at a swarm of flyers, its missiles burst next to
+        // them without touching (proximity fuse) and one burst hurts several flyers; the tubes reload.
+        static void AirDefenseTest(CitadelGame game, string shots)
+        {
+            var f = game.Fortress;
+            game.KillAllEnemies();
+            game.GunsEnabled = true;
+            UnityEngine.Random.InitState(91);
+            Tower(game, 9.5f, -9.5f);
+            FinishJobs(game);
+            var tower = At(f, 9.5f, -9.5f);
+            Gun(game, tower, ModuleType.AirDefense);
+            FinishJobs(game);
+            var rig = game.GunRig(tower);
+            var missiles = game.Turrets.Missiles;
+            Expect(rig != null && rig.Tubes.Length == 6 && rig.Radar != null, "air defence built: six tubes and a radar", "");
+
+            float radar0 = rig.Radar.localEulerAngles.y;
+            game.SpawnSmall(8, 30f, 135f);
+            Simulate(game, 6f);
+            Expect(missiles.Launched == 0, "air defence ignores bugs on the ground", $"launched {missiles.Launched}");
+            Expect(Mathf.Abs(Mathf.DeltaAngle(radar0, rig.Radar.localEulerAngles.y)) > 1f, "search radar turns", "");
+            Simulate(game, 20f);
+            game.KillAllEnemies();
+
+            // A swarm of flyers coming in over the launcher's side of the fortress.
+            game.SpawnFlying(12, 46f, 135f);
+            bool shotFlight = false, shotBurst = false;
+            int bursts = 0;
+            for (float t = 0f; t < 22f; t += Dt)
+            {
+                game.Tick(Dt);
+                if (!shotFlight && missiles.Flying >= 2)
+                {
+                    shotFlight = true;
+                    Vector3 c = tower.Center + Vector3.up * 8f;
+                    Close(shots, "06a_air_defence_launch", c + new Vector3(-12f, 2f, -14f), c + new Vector3(5f, 2f, -5f));
+                }
+                if (!shotBurst && missiles.Bursts > bursts && missiles.Bursts >= 3)
+                {
+                    shotBurst = true;
+                    Shot(shots, "06b_air_defence_bursts", 330f, 18f, 44f, tower.Center + Vector3.up * 8f);
+                }
+                bursts = missiles.Bursts;
+            }
+            Debug.Log($"[CitadelTest] air defence: launched {missiles.Launched}, bursts {missiles.Bursts} (proximity {missiles.ProximityBursts}, " +
+                      $"past target {missiles.PassBursts}, self-destruct {missiles.SelfDestructs}), bugs hit {missiles.BugsHit}, " +
+                      $"bursts hitting 2+ {missiles.MultiHitBursts}, most in one burst {missiles.MaxHitsPerBurst}, kills {missiles.Kills}");
+            Expect(missiles.Launched >= 4 && missiles.ProximityBursts > 0, "missiles fly and the proximity fuse bursts them next to flyers",
+                $"launched {missiles.Launched}, proximity bursts {missiles.ProximityBursts}");
+            Expect(missiles.MultiHitBursts > 0 && missiles.BugsHit > missiles.Bursts, "one burst hurts several flyers of the swarm",
+                $"{missiles.MultiHitBursts} bursts hit 2+, {missiles.BugsHit} hits from {missiles.Bursts} bursts");
+            Expect(missiles.Kills >= 4, "missiles kill flyers", $"kills {missiles.Kills}");
+            Expect(game.Turrets.Stats[ModuleType.AirDefense].MaxLaunchError < 0.01f, "missiles leave the tubes along the launcher axis",
+                $"{game.Turrets.Stats[ModuleType.AirDefense].MaxLaunchError:0.0000}°");
+
+            game.KillAllEnemies();
+            Simulate(game, 8f);
+            int loaded = 0;
+            foreach (var m in rig.Loaded)
+                if (m.activeSelf)
+                    loaded++;
+            Expect(loaded == 6, "all six tubes reloaded", $"{loaded} loaded");
+            foreach (var s in f.Structures)
+                game.Repair(s, s.MaxHealth);
+        }
+
         static void NewBugsTest(CitadelGame game, string shots)
         {
             var f = game.Fortress;
@@ -329,6 +504,7 @@ namespace TowerStrategy.EditorTools
             Wall(game, C(10.5f), C(-14.5f), C(12.5f), C(-14.5f));
             FinishJobs(game);
             var wall = At(f, 11.5f, -14.5f);
+            EnemySystem.GunLure = 0f;   // here the flyers should take what is nearest, not go looking for guns
             game.SpawnFlying(4, 30f, 150f);
             Simulate(game, 9f);
             int grounded = 0;
@@ -368,6 +544,7 @@ namespace TowerStrategy.EditorTools
                 if (e.Flight == FlightState.Attack)
                     again++;
             Expect(again >= 2, "and land on another structure", $"{again} attacking again");
+            EnemySystem.GunLure = 30f;
 
             // With the guns on, flyers are shot down in the air.
             game.KillAllEnemies();
@@ -457,8 +634,7 @@ namespace TowerStrategy.EditorTools
             Expect(game.EnemyCount == 0 && Count(f, StructureKind.Wall) == walls, "flanking guns kill bugs gnawing the wall before it breaks",
                 $"all dead in {time:0.0} s, walls intact");
 
-            var weak = f.At(b, C(3.5f));
-            game.Damage(weak, weak.Health - 20f);
+            // With the guns silent, small bugs gnaw through the wall they come to.
             game.GunsEnabled = false;
             game.SpawnSmall(12, 34f, 90f);
             time = 0f;
@@ -467,20 +643,28 @@ namespace TowerStrategy.EditorTools
                 game.Tick(Dt);
                 time += Dt;
             }
-            Expect(weak.Destroyed && Count(f, StructureKind.Wall) == walls - 1, "bugs break the wall at its weakest metre", $"after {time:0.0} s, walls left {Count(f, StructureKind.Wall)}");
+            Expect(Count(f, StructureKind.Wall) == walls - 1, "small bugs gnaw through the wall in front of them", $"after {time:0.0} s, walls left {Count(f, StructureKind.Wall)}");
             Shot(shots, "04_breach", 110f, 34f, 46f);
 
+            // Small bugs attack whatever they come to: a group from the north gnaws the north wall in front of it
+            // instead of walking round to the breach, and the ones that got in gnaw at what stands inside.
+            float InnerHealth()
+            {
+                float sum = 0f;
+                foreach (var st in f.Structures)
+                    if (st.Kind != StructureKind.Wall)
+                        sum += st.Health;
+                return sum;
+            }
+            float innerBefore = InnerHealth();
             game.SpawnSmall(8, 34f, 0f);
-            float keepBefore = f.Keep.Health;
             Simulate(game, 30f);
-            int northGaps = 0;
+            int northHurt = 0;
             for (int x = a; x <= b; x++)
-                if (f.At(x, b) == null)
-                    northGaps++;
-            int lost = walls - Count(f, StructureKind.Wall);
-            Expect(northGaps == 0 && lost <= 5, "bugs from the north walk round to the breach instead of making a second hole",
-                $"north wall intact, breach widened to {lost} m");
-            Expect(f.Keep.Health < keepBefore, "bugs that got in gnaw at the keep", $"keep {f.Keep.Health:0}/{f.Keep.MaxHealth:0}");
+                if (f.At(x, b) is not { } metre || metre.Health < metre.MaxHealth - 1f)
+                    northHurt++;
+            Expect(northHurt > 0, "small bugs attack the wall they come to instead of walking round", $"{northHurt} m of the north wall damaged or gone");
+            Expect(InnerHealth() < innerBefore, "bugs that got in through the breach gnaw at what stands inside", $"{innerBefore - InnerHealth():0} damage inside");
             game.GunsEnabled = true;
             game.KillAllEnemies();
             Simulate(game, 0.5f);
@@ -538,10 +722,11 @@ namespace TowerStrategy.EditorTools
         {
             var f = game.Fortress;
             game.GunsEnabled = false;
-            game.SpawnHeavy(4, 30f, 90f);
-            game.SpawnSmall(40, 30f, 90f);
+            game.SpawnHeavy(6, 30f, 90f);
+            game.SpawnSmall(70, 30f, 90f);
+            game.SpawnMedium(10, 30f, 270f);
             float time = 0f;
-            while (time < 240f && !game.GameOver)
+            while (time < 600f && !game.GameOver)
             {
                 game.Tick(Dt);
                 time += Dt;
@@ -582,7 +767,7 @@ namespace TowerStrategy.EditorTools
             var palette = new CitadelPalette();
             var random = new System.Random(7);
             float Range(float a, float b) => a + (float)random.NextDouble() * (b - a);
-            foreach (var type in Guns)
+            foreach (var type in AllGuns)
             {
                 var rig = CitadelParts.Module(root, type, palette);
                 var w = WeaponStats.Get(type);
@@ -629,13 +814,13 @@ namespace TowerStrategy.EditorTools
             var palette = (CitadelPalette)typeof(CitadelGame).GetField("palette", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(game);
             var root = new GameObject("Showcase").transform;
             root.position = Vector3.zero;   // the fortress is not built yet, the centre of the arena is empty
-            var rigs = new ModuleRig[Guns.Length];
-            for (int i = 0; i < Guns.Length; i++)
+            var rigs = new ModuleRig[AllGuns.Length];
+            for (int i = 0; i < AllGuns.Length; i++)
             {
                 var at = root.position + new Vector3(0f, 0f, 7f - i * 7f);
                 CitadelParts.TowerBlock(root, palette).transform.position = at;
                 CitadelParts.TowerPlatform(root, palette).transform.position = at + Vector3.up * Fortress.LevelHeight;
-                rigs[i] = CitadelParts.Module(root, Guns[i], palette);
+                rigs[i] = CitadelParts.Module(root, AllGuns[i], palette);
                 rigs[i].Root.transform.position = at + Vector3.up * (Fortress.LevelHeight + CitadelParts.PlatformHeight);
                 rigs[i].Yaw.localRotation = Quaternion.Euler(0f, 180f, 0f);
             }
@@ -644,9 +829,9 @@ namespace TowerStrategy.EditorTools
             Render(cam, Path.Combine(shots, "warmup.png"), 320, 180);   // the first batch-mode render has unsettled lighting
             foreach (var (pose, name) in new[] { (-1, "lowest"), (0, "level"), (1, "highest") })
             {
-                for (int i = 0; i < Guns.Length; i++)
+                for (int i = 0; i < AllGuns.Length; i++)
                 {
-                    var w = WeaponStats.Get(Guns[i]);
+                    var w = WeaponStats.Get(AllGuns[i]);
                     float elevation = pose < 0 ? w.MinElevation : pose > 0 ? w.MaxElevation : 0f;
                     rigs[i].Pitch.localRotation = Quaternion.Euler(-elevation, 0f, 0f);
                 }

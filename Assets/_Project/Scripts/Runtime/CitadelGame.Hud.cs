@@ -13,7 +13,7 @@ namespace TowerStrategy
         {
             (BuildTool.Tower, "1", "Башня"), (BuildTool.Minigun, "2", "Миниган"), (BuildTool.Autocannon, "3", "Автопушка"),
             (BuildTool.HeavyCannon, "4", "Тяж. пушка"), (BuildTool.Wall, "5", "Стена"), (BuildTool.Demolish, "6", "Снести"),
-            (BuildTool.RepairBay, "7", "Рем. дроны"), (BuildTool.Workshop, "8", "Мастерская"),
+            (BuildTool.RepairBay, "7", "Рем. дроны"), (BuildTool.Workshop, "8", "Мастерская"), (BuildTool.AirDefense, "9", "ПВО"),
         };
 
         float guiScale = 1f;
@@ -32,6 +32,7 @@ namespace TowerStrategy
 
             DrawHealthBars();
             DrawStatus(new Rect(16f, 16f, 400f, 360f));
+            DrawWavePanel(width);
             DrawTestPanel(new Rect(width - 296f, 16f, 280f, 540f));
             DrawToolbar(width);
             DrawHoverInfo();
@@ -39,6 +40,67 @@ namespace TowerStrategy
                 GUI.Label(new Rect(width * 0.5f - 400f, RefHeight - 190f, 800f, 32f), message, center);
             if (GameOver)
                 DrawGameOver(width);
+            else if (Victory)
+                DrawVictory(width);
+        }
+
+        // Top centre: which wave, the countdown to the next one with a button to call it early, or what is left.
+        void DrawWavePanel(float width)
+        {
+            var rect = new Rect(width * 0.5f - 210f, 16f, 420f, WaveActive || Victory ? 74f : 112f);
+            GUILayout.BeginArea(Panel(rect));
+            string title = WaveNumber == 0 ? $"Волна 0 / {WaveCount}" : $"Волна {WaveNumber} / {WaveCount}";
+            if (Victory)
+                GUILayout.Label($"{title}  •  все волны отбиты", label);
+            else if (WaveActive)
+            {
+                GUILayout.Label($"<b>{title}</b>  •  идёт бой", label);
+                GUILayout.Label($"Жуков на поле {EnemyCount}, ещё подходит {BugsLeftToSpawn}", small);
+            }
+            else
+            {
+                int s = Mathf.CeilToInt(Mathf.Max(Countdown, 0f));
+                GUILayout.Label($"<b>{title}</b>  •  до прибытия {s / 60}:{s % 60:00}", label);
+                GUILayout.Label(Preview(WaveNumber + 1), small);
+                if (GUILayout.Button($"Вызвать волну сейчас (N)  +{EarlyCallBonus} металла", button))
+                    CallWave();
+            }
+            GUILayout.EndArea();
+        }
+
+        // What the next wave brings, so the player can prepare.
+        static string Preview(int wave)
+        {
+            if (wave < 1 || wave > WaveCount)
+                return "";
+            int small = 0, medium = 0, heavy = 0, flyers = 0;
+            foreach (var g in Plan[wave - 1])
+                switch (g.Kind)
+                {
+                    case Bug.Small: small += g.Count; break;
+                    case Bug.Medium: medium += g.Count; break;
+                    case Bug.Heavy: heavy += g.Count; break;
+                    default: flyers += g.Count; break;
+                }
+            var parts = new System.Collections.Generic.List<string>();
+            if (small > 0) parts.Add($"мелких {small}");
+            if (medium > 0) parts.Add($"средних {medium}");
+            if (heavy > 0) parts.Add($"тяжёлых {heavy}");
+            if (flyers > 0) parts.Add($"летающих {flyers}");
+            return "Идут: " + string.Join(", ", parts);
+        }
+
+        void DrawVictory(float width)
+        {
+            var rect = new Rect(width * 0.5f - 240f, RefHeight * 0.5f - 100f, 480f, 200f);
+            GUILayout.BeginArea(Panel(rect));
+            GUILayout.Label("Победа!", big);
+            GUILayout.Label($"Все {WaveCount} волн отбиты. Убито жуков: {Kills}", label);
+            GUILayout.Label($"Донжон {Mathf.CeilToInt(Fortress.Keep.Health)} / {Mathf.CeilToInt(Fortress.Keep.MaxHealth)}, потеряно построек: {StructuresLost}", label);
+            GUILayout.Space(10f);
+            if (GUILayout.Button("Начать заново", button))
+                Restart();
+            GUILayout.EndArea();
         }
 
         Rect Panel(Rect rect)
@@ -109,8 +171,7 @@ namespace TowerStrategy
         {
             GUILayout.BeginArea(Panel(rect));
             GUILayout.Label("Тест", label);
-            GUILayout.Label($"Волна {WaveNumber}", small);
-            if (GUILayout.Button(AutoWaves ? "Авто-волны: вкл" : "Авто-волны: выкл", button))
+            if (GUILayout.Button(AutoWaves ? "Волны идут: вкл" : "Волны идут: выкл", button))
                 AutoWaves = !AutoWaves;
             if (GUILayout.Button("+10 мелких жуков", button))
                 SpawnSmall(10);
@@ -120,6 +181,8 @@ namespace TowerStrategy
                 SpawnHeavy(1);
             if (GUILayout.Button("+5 летающих жуков", button))
                 SpawnFlying(5);
+            if (GUILayout.Button("Рой: 12 летающих", button))
+                SpawnFlying(12);
             if (GUILayout.Button("Убрать всех жуков", button))
                 KillAllEnemies();
             if (GUILayout.Button(Turrets.WallsBlockShots ? "Стены закрывают: вкл" : "Стены закрывают: выкл", button))
@@ -180,8 +243,13 @@ namespace TowerStrategy
                 if (s.Kind == StructureKind.Tower)
                 {
                     text += $"  •  {s.Levels} эт. из {Fortress.MaxTowerLevels}";
-                    if (s.Gun != ModuleType.None)
+                    if (s.Gun != ModuleType.None && WeaponStats.Get(s.Gun).AirOnly)
+                        text += $"  •  {Fortress.GunName(s.Gun)}: ракеты с неконтактным взрывателем по летающим, бьёт на {WeaponStats.Range(s.Gun, s.Levels):0} м";
+                    else if (s.Gun != ModuleType.None)
                         text += $"  •  {Fortress.GunName(s.Gun)}, бьёт на {WeaponStats.Range(s.Gun, s.Levels):0} м, вплотную не достаёт ближе {WeaponStats.DeadZone(s.Gun, s.Levels):0} м";
+                    int jammers = Turrets.Jammers(s);
+                    if (jammers > 0)
+                        text += $"  •  <color=#ff8a6a>мешают летающие: {jammers}</color>";
                 }
                 else if (s.Kind == StructureKind.Keep)
                     text += $"  •  уровень {s.Levels}";
@@ -197,6 +265,7 @@ namespace TowerStrategy
                 case BuildTool.Minigun:
                 case BuildTool.Autocannon:
                 case BuildTool.HeavyCannon:
+                case BuildTool.AirDefense:
                     ok = CanBuildGun(s, Fortress.ToGun(Tool), out reason);
                     cost = Fortress.GunCost(Fortress.ToGun(Tool));
                     break;
@@ -227,7 +296,7 @@ namespace TowerStrategy
             var rect = new Rect(width * 0.5f - 220f, RefHeight * 0.5f - 90f, 440f, 180f);
             GUILayout.BeginArea(Panel(rect));
             GUILayout.Label("Донжон разрушен", big);
-            GUILayout.Label($"Продержались {WaveNumber} волн, убито жуков: {Kills}", label);
+            GUILayout.Label($"Дошли до волны {WaveNumber} из {WaveCount}, убито жуков: {Kills}", label);
             GUILayout.Space(10f);
             if (GUILayout.Button("Начать заново", button))
                 Restart();

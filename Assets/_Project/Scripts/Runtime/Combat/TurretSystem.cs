@@ -33,6 +33,24 @@ namespace TowerStrategy.Combat
             public bool AimSplash;   // aiming at the ground beside a hidden bug, not at the bug
             public AudioSource Shots, Loop;
             public float LastShot = float.MinValue;
+            public int Loaded;            // missile launcher: missiles in the tubes
+            public float Reload, RadarAngle;
+            public int Jammers;           // flyers clinging to this tower right now
+            public float Jam = 1f;        // how much slower it fires because of them
+            public float JamSpread;       // and how much wider its shots go, degrees
+        }
+
+        // A flyer clinging to a tower shakes it and gets in the way: each one makes its gun fire slower and wider.
+        public const float JamPerFlyer = 0.75f, JamSpreadPerFlyer = 3f;
+        const int MaxJammers = 3;
+
+        // How many flyers are clinging to this tower now (for the HUD).
+        public int Jammers(Structure owner)
+        {
+            foreach (var t in turrets)
+                if (t.Owner == owner)
+                    return t.Jammers;
+            return 0;
         }
 
         // Aim statistics for tests: how far the launch direction strayed from the barrel and the muzzle from its axis.
@@ -55,12 +73,14 @@ namespace TowerStrategy.Combat
         readonly List<Turret> turrets = new();
         readonly CitadelCover cover = new();
         readonly ProjectileSystem projectiles;
+        readonly MissileSystem missiles;
         readonly FxSystem fx;
         readonly WeaponSounds sounds;
         float clock;
 
         public readonly Dictionary<ModuleType, AimStats> Stats = new();
         public ProjectileSystem Projectiles => projectiles;
+        public MissileSystem Missiles => missiles;
         public CitadelCover Cover => cover;
         public bool WallsBlockShots = true;   // test switch: off lets shots pass through the citadel
         public bool SmartTargeting = true;    // test switch: off = every gun takes the bug closest to the walls
@@ -70,6 +90,7 @@ namespace TowerStrategy.Combat
             this.fx = fx;
             this.sounds = sounds ?? new WeaponSounds();
             projectiles = new ProjectileSystem(root, palette.FxAdditive, fx);
+            missiles = new MissileSystem(root, palette, fx);
         }
 
         public void Add(Structure owner, ModuleRig rig)
@@ -82,8 +103,10 @@ namespace TowerStrategy.Combat
             };
             if (t.Weapon != null)
             {
-                t.Shots = WeaponSounds.NewSource(rig.Root, false);
-                if (rig.Type == ModuleType.Minigun && sounds.MinigunLoop != null)
+                t.Loaded = t.Weapon.Magazine;
+                if (!WeaponSounds.Muted)
+                    t.Shots = WeaponSounds.NewSource(rig.Root, false);
+                if (!WeaponSounds.Muted && rig.Type == ModuleType.Minigun && sounds.MinigunLoop != null)
                 {
                     t.Loop = WeaponSounds.NewSource(rig.Root, true);
                     t.Loop.clip = sounds.MinigunLoop;
@@ -102,14 +125,166 @@ namespace TowerStrategy.Combat
             else
                 cover.Clear();
             PrepareTargeting(enemies);
+            UpdateJamming(enemies);
             foreach (var t in turrets)
             {
                 if (t.Rig.Root == null || t.Weapon == null)
                     continue;
-                TickGun(t, dt, WeaponStats.Range(t.Rig.Type, t.Owner.Levels), enemies);
+                float range = WeaponStats.Range(t.Rig.Type, t.Owner.Levels);
+                if (t.Weapon.Role == TargetRole.Swarm)
+                    TickLauncher(t, dt, range, enemies);
+                else
+                    TickGun(t, dt, range, enemies);
                 TickLoopSound(t);
             }
             projectiles.Tick(dt, enemies, cover);
+            missiles.Tick(dt, enemies, cover);
+        }
+
+        void UpdateJamming(EnemySystem enemies)
+        {
+            foreach (var t in turrets)
+                t.Jammers = 0;
+            foreach (var e in enemies.Alive)
+            {
+                if (e.Dead || !e.Kind.Flying || !e.Attacking || e.Target == null)
+                    continue;
+                foreach (var t in turrets)
+                    if (t.Owner == e.Target)
+                        t.Jammers++;
+            }
+            foreach (var t in turrets)
+            {
+                int n = Mathf.Min(t.Jammers, MaxJammers);
+                t.Jam = 1f + JamPerFlyer * n;
+                t.JamSpread = JamSpreadPerFlyer * n;
+            }
+        }
+
+        // ---------- missile launcher (air defence) ----------
+
+        // Reloads one tube at a time, keeps the search radar turning (faster while it tracks a swarm), points the
+        // container at the lead point of the densest swarm in the air and fires the next loaded tube once the
+        // container looks close enough there; the seeker does the rest.
+        void TickLauncher(Turret t, float dt, float range, EnemySystem enemies)
+        {
+            var w = t.Weapon;
+            var rig = t.Rig;
+            t.Cooldown -= dt;
+            t.Retarget -= dt;
+            if (t.Loaded < w.Magazine)
+            {
+                t.Reload += dt / t.Jam;
+                if (t.Reload >= w.ReloadTime)
+                {
+                    t.Reload = 0f;
+                    rig.Loaded[t.Loaded].SetActive(true);
+                    t.Loaded++;
+                }
+            }
+            else
+                t.Reload = 0f;
+
+            Vector3 pivot = rig.Pitch.position;
+            Vector3 aim = default;
+            bool tracking = t.Target != null && LauncherSolve(t, pivot, range, t.Target, out aim);
+            if (!tracking || t.Retarget <= 0f)
+            {
+                t.Target = PickSwarm(t, pivot, range, enemies, out aim);
+                t.Retarget = 0.4f;
+                tracking = t.Target != null;
+            }
+            if (rig.Radar != null)
+            {
+                t.RadarAngle = Mathf.Repeat(t.RadarAngle + (tracking ? 300f : 110f) * dt, 360f);
+                rig.Radar.localRotation = Quaternion.Euler(0f, t.RadarAngle, 0f);
+            }
+
+            float wantYaw = t.Yaw, wantElevation = 25f;   // at rest the container stays raised, ready to fire
+            if (tracking)
+                AimAngles(rig, aim, out wantYaw, out wantElevation);
+            t.Yaw = Mathf.MoveTowardsAngle(t.Yaw, wantYaw, w.YawSpeed * dt);
+            t.Elevation = Mathf.MoveTowards(t.Elevation, Mathf.Clamp(wantElevation, w.MinElevation, w.MaxElevation), w.PitchSpeed * dt);
+            rig.Yaw.localRotation = Quaternion.Euler(0f, t.Yaw, 0f);
+            rig.Pitch.localRotation = Quaternion.Euler(-t.Elevation, 0f, 0f);
+            pivot = rig.Pitch.position;
+
+            bool ready = tracking && t.Loaded > 0 && t.Cooldown <= 0f && Vector3.Angle(rig.Pitch.forward, aim - pivot) <= w.AimTolerance;
+            if (!ready)
+            {
+                t.Cooldown = Mathf.Max(t.Cooldown, 0f);
+                return;
+            }
+            t.Cooldown = w.Interval * t.Jam;
+            LaunchMissile(t, enemies);
+        }
+
+        void LaunchMissile(Turret t, EnemySystem enemies)
+        {
+            var w = t.Weapon;
+            var rig = t.Rig;
+            int k = t.Loaded - 1;
+            Transform tube = rig.Tubes[k];
+            Vector3 dir = tube.forward;   // parallel to the container axis: it leaves where the launcher points
+            missiles.Launch(w, tube.position, dir, t.Target, t.Cell, enemies, SmartTargeting);
+            rig.Loaded[k].SetActive(false);
+            t.Loaded--;
+            t.LastShot = clock;
+            fx.Burst(tube.position, FlashColor, w.FlashSize * 0.3f, w.FlashSize, 0.1f, true);
+            fx.Burst(tube.position - dir * 1.9f, new Color(0.8f, 0.76f, 0.72f, 0.5f), 0.4f, 2.2f, 0.7f, false);   // back-blast
+            var takes = sounds.Shots(w.Type);
+            if (takes.Length > 0 && t.Shots != null)
+                t.Shots.PlayOneShot(takes[UnityEngine.Random.Range(0, takes.Length)], WeaponSounds.Volume(w.Type));
+
+            if (!Stats.TryGetValue(w.Type, out var s))
+                Stats[w.Type] = s = new AimStats();
+            s.Shots++;
+            s.MinElevation = Mathf.Min(s.MinElevation, t.Elevation);
+            s.MaxElevation = Mathf.Max(s.MaxElevation, t.Elevation);
+            s.MaxLaunchError = Mathf.Max(s.MaxLaunchError, Vector3.Angle(dir, rig.Pitch.forward));
+        }
+
+        // Lead point for the launcher (the missile's average speed over the flight), if the flyer is in the air,
+        // in range, inside the container's elevation limits and not hidden behind the citadel.
+        bool LauncherSolve(Turret t, Vector3 pivot, float range, EnemyAgent e, out Vector3 aim)
+        {
+            aim = e.AimPoint;
+            if (!MissileSystem.Airborne(e) || Doomed(e) || Flat(aim - t.Rig.Yaw.position).sqrMagnitude > range * range)
+                return false;
+            var w = t.Weapon;
+            float speed = (w.LaunchSpeed + w.ProjectileSpeed) * 0.5f;
+            for (int i = 0; i < 3; i++)
+                aim = e.AimPoint + e.Velocity * ((aim - pivot).magnitude / speed);
+            AimAngles(t.Rig, aim, out float heading, out float elevation);
+            if (elevation < w.MinElevation || elevation > w.MaxElevation)
+                return false;
+            return !cover.Blocked(PivotAt(t.Rig, heading), aim, t.Cell);
+        }
+
+        // The flyer at the heart of the densest swarm in the air (most other flyers within the blast), closer to
+        // the citadel breaking ties; swarms already covered by missiles in flight count as doomed and are skipped.
+        EnemyAgent PickSwarm(Turret t, Vector3 pivot, float range, EnemySystem enemies, out Vector3 aim)
+        {
+            aim = default;
+            EnemyAgent best = null;
+            float bestScore = float.MaxValue;
+            float r2 = t.Weapon.SplashRadius * t.Weapon.SplashRadius;
+            foreach (var e in enemies.Alive)
+            {
+                if (!MissileSystem.Airborne(e) || Doomed(e))
+                    continue;
+                int swarm = 0;
+                foreach (var o in enemies.Alive)
+                    if (o != e && MissileSystem.Airborne(o) && (o.AimPoint - e.AimPoint).sqrMagnitude <= r2 && !Doomed(o))
+                        swarm++;
+                float score = -12f * swarm + 0.5f * e.CitadelDistance - (t.Target == e ? 5f : 0f);
+                if (score >= bestScore || !LauncherSolve(t, pivot, range, e, out var a))
+                    continue;
+                best = e;
+                bestScore = score;
+                aim = a;
+            }
+            return best;
         }
 
         // Crowd sizes and how much fire every bug already draws, from the guns' current targets.
@@ -142,8 +317,8 @@ namespace TowerStrategy.Combat
                     b.Crowd++;
                 }
             }
-            foreach (var t in turrets)
-                if (t.Weapon != null && t.Target != null && !t.Target.Dead)
+            foreach (var t in turrets)   // missiles book their damage themselves (MissileSystem.Launch)
+                if (t.Weapon != null && t.Weapon.Role != TargetRole.Swarm && t.Target != null && !t.Target.Dead)
                     t.Target.Assigned += Dps(t.Weapon, t.Target);
         }
 
@@ -208,7 +383,7 @@ namespace TowerStrategy.Combat
             do
             {
                 Fire(t, pivot, range);
-                t.Cooldown += w.Interval;
+                t.Cooldown += w.Interval * t.Jam;
             } while (t.Cooldown <= 0f);
         }
 
@@ -223,6 +398,8 @@ namespace TowerStrategy.Combat
         float Score(Turret t, EnemyAgent e)
         {
             var w = t.Weapon;
+            if (w.Role == TargetRole.Heavy && e.Kind.Flying)
+                return float.MaxValue;   // far too slow to follow a flyer
             if (!SmartTargeting)
                 return e.CitadelDistance - (w.Role == TargetRole.Heavy && e.Kind.Armor > 0f ? 1000f : 0f);
             float remaining = e.Health - e.Incoming;
@@ -353,9 +530,10 @@ namespace TowerStrategy.Combat
             Vector3 muzzle = rig.Muzzle.position;
             Vector3 axis = rig.Muzzle.forward;
             Vector3 dir = axis;
-            if (w.Spread > 0f)
+            float spread = w.Spread + t.JamSpread;
+            if (spread > 0f)
             {
-                Vector2 r = UnityEngine.Random.insideUnitCircle * Mathf.Tan(w.Spread * Mathf.Deg2Rad);
+                Vector2 r = UnityEngine.Random.insideUnitCircle * Mathf.Tan(spread * Mathf.Deg2Rad);
                 dir = (axis + rig.Muzzle.right * r.x + rig.Muzzle.up * r.y).normalized;
             }
             float expected = 0f;
@@ -379,7 +557,7 @@ namespace TowerStrategy.Combat
             s.Shots++;
             s.MinElevation = Mathf.Min(s.MinElevation, t.Elevation);
             s.MaxElevation = Mathf.Max(s.MaxElevation, t.Elevation);
-            s.MaxLaunchError = Mathf.Max(s.MaxLaunchError, Vector3.Angle(dir, rig.Pitch.forward) - w.Spread);
+            s.MaxLaunchError = Mathf.Max(s.MaxLaunchError, Vector3.Angle(dir, rig.Pitch.forward) - spread);
             s.MaxAxisOffset = Mathf.Max(s.MaxAxisOffset, Vector3.Cross(muzzle - pivot, rig.Pitch.forward).magnitude);
         }
 
@@ -415,7 +593,9 @@ namespace TowerStrategy.Combat
                 float range = WeaponStats.Range(t.Rig.Type, t.Owner.Levels);
                 Vector3 pivot = t.Rig.Pitch.position;
                 char code;
-                if (Flat(e.AimPoint - t.Rig.Yaw.position).sqrMagnitude > range * range)
+                if (t.Weapon.AirOnly)
+                    code = !MissileSystem.Airborne(e) ? '-' : LauncherSolve(t, pivot, range, e, out _) ? '+' : 'R';
+                else if (Flat(e.AimPoint - t.Rig.Yaw.position).sqrMagnitude > range * range)
                     code = 'R';
                 else if (TryPoint(t, pivot, e, e.Up * e.Kind.AimHeight, out _) ||
                          TryPoint(t, pivot, e, e.Up * (e.Kind.AimHeight + e.Kind.Radius * 0.6f), out _))

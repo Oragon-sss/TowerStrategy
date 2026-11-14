@@ -39,6 +39,8 @@ namespace TowerStrategy.Enemies
         const float TakeOffPush = 9f / 30f;     // the claws let go here
         const float TakeOffFade = 0.2f;         // into Fly, before the one-shot clip runs out
         const float WingClearance = 0.33f;      // half the span (model units) of the wings folded on a wall
+        const float CrowdPenalty = 5f;          // metres a target seems further for each flyer already on it
+        public static float GunLure = 30f;      // a harasser counts a tower with a gun as this many metres nearer
         static readonly Vector3[] Faces = { Vector3.right, Vector3.left, Vector3.forward, Vector3.back };
 
         void TickFlyer(int i, float dt, Fortress fortress, Action<Structure, float> damage, bool frozen)
@@ -254,7 +256,8 @@ namespace TowerStrategy.Enemies
         }
 
         // The nearest finished structure, give or take a few metres, so a swarm spreads over the nearest few.
-        static Structure PickTarget(EnemyAgent e, Fortress fortress)
+        // A harasser counts a tower with a gun as much nearer: guns are what it is after.
+        Structure PickTarget(EnemyAgent e, Fortress fortress)
         {
             Structure best = null;
             float bestScore = float.MaxValue;
@@ -266,6 +269,12 @@ namespace TowerStrategy.Enemies
                 float dx = Mathf.Max(Mathf.Abs(e.Position.x - c.x) - s.SizeX * 0.5f, 0f);
                 float dz = Mathf.Max(Mathf.Abs(e.Position.z - c.z) - s.SizeZ * 0.5f, 0f);
                 float score = Mathf.Sqrt(dx * dx + dz * dz) + UnityEngine.Random.value * 6f;
+                if (e.Kind.Role == EnemyRole.Harasser && s.Kind == StructureKind.Tower && s.GunBuilt)
+                    score -= GunLure;
+                // A swarm spreads out: every flyer already heading for this one or holding on to it makes it less inviting.
+                foreach (var o in Alive)
+                    if (o != e && o.Kind.Flying && !o.Dead && o.Landing.Target == s)
+                        score += CrowdPenalty;
                 if (score < bestScore)
                 {
                     best = s;

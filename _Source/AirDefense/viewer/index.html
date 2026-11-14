@@ -1,0 +1,1188 @@
+<title>Стенд ПВО</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Russo+One&display=swap">
+<style>
+/* Layout: one-screen test range. 3D range on the left, inspection console docked on the right;
+   on phones the range sits on top and the console scrolls underneath. Palette follows the citadel parts. */
+:root {
+  --bg: #E7DFD3;
+  --surface: #F5EFE6;
+  --surface-2: #EDE4D7;
+  --ink: #25222A;
+  --muted: #6B6470;
+  --line: #D3C7B7;
+  --accent: #C9651A;
+  --accent-ink: #8E440B;
+  --energy: #1877E0;
+  --energy-soft: rgba(24, 119, 224, .12);
+  --on-energy: #FFFFFF;
+  --stage: #2A2330;
+  --hud-bg: rgba(20, 17, 24, .62);
+  --hud-ink: #F1ECE6;
+  --hud-muted: #B9B0BF;
+  --hud-energy: #6CB8FF;
+  --hud-orange: #F29A4A;
+  --hud-warn: #FFC56B;
+  --font-display: "Russo One", "Arial Black", Impact, sans-serif;
+  --font-body: "Golos Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131216; --surface: #1C1A20; --surface-2: #24212A; --ink: #ECE6DF; --muted: #9B94A1; --line: #34303B;
+    --accent: #F08C3A; --accent-ink: #F6A764; --energy: #4AA6FF; --energy-soft: rgba(74, 166, 255, .15); --on-energy: #08111C;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131216; --surface: #1C1A20; --surface-2: #24212A; --ink: #ECE6DF; --muted: #9B94A1; --line: #34303B;
+  --accent: #F08C3A; --accent-ink: #F6A764; --energy: #4AA6FF; --energy-soft: rgba(74, 166, 255, .15); --on-energy: #08111C;
+  color-scheme: dark;
+}
+
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.45; }
+.app {
+  box-sizing: border-box; height: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px;
+  padding-block: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.stage { position: relative; min-width: 0; min-height: 0; border-radius: var(--radius); overflow: hidden; background: var(--stage); }
+.stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.part-label {
+  font: 600 11px/1.2 var(--font-body); color: var(--hud-ink); background: var(--hud-bg);
+  padding: 4px 8px; border-radius: 6px; border-left: 3px solid var(--hud-energy); white-space: nowrap;
+}
+.part-label small { display: block; font: 400 10px/1.2 var(--font-mono); color: var(--hud-muted); }
+.part-label.is-orange { border-left-color: var(--hud-orange); }
+
+.hud { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 7px; pointer-events: none;
+  background: var(--hud-bg); color: var(--hud-ink); border-radius: 10px; padding: 10px 12px; width: 250px;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.hud .row { display: grid; grid-template-columns: 78px 1fr 56px; align-items: center; gap: 8px; }
+.hud .k { font: 600 10px/1 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--hud-muted); }
+.hud .v { font: 600 12px/1 var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; }
+.meter { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); }
+.meter i { position: absolute; top: -2px; width: 3px; height: 10px; border-radius: 2px; background: var(--hud-energy); }
+.meter b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--hud-orange); }
+.meter .zero { position: absolute; top: -1px; bottom: -1px; width: 1px; background: rgba(255,255,255,.45); }
+.pips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+.pips span { height: 9px; border-radius: 2px; background: rgba(255,255,255,.12); }
+.pips span.on { background: var(--hud-orange); }
+.hud .tally { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font: 400 11px/1.2 var(--font-mono); color: var(--hud-muted); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.hud .tally b { color: var(--hud-ink); font-weight: 600; float: right; }
+.status { justify-self: start; font: 600 11px/1 var(--font-body); padding: 5px 8px; border-radius: 99px; background: rgba(108,184,255,.18); color: var(--hud-energy); }
+.status.is-fire { background: rgba(242,154,74,.2); color: var(--hud-orange); }
+.status.is-warn { background: rgba(255,197,107,.16); color: var(--hud-warn); }
+.last { font: 400 11px/1.3 var(--font-mono); color: var(--hud-muted); }
+.last b { color: var(--hud-orange); }
+
+.views { position: absolute; top: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: calc(100% - 24px); }
+.views button { font: 500 12px/1 var(--font-body); color: var(--hud-ink); background: var(--hud-bg); border: 1px solid rgba(255,255,255,.14);
+  padding: 7px 10px; border-radius: 8px; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.views button:hover { border-color: var(--hud-energy); }
+.views button[aria-pressed="true"] { border-color: var(--hud-energy); color: var(--hud-energy); }
+.stage-title { position: absolute; top: 12px; left: 12px; color: var(--hud-ink); pointer-events: none; }
+.stage-title b { display: block; font: 400 15px/1.1 var(--font-display); letter-spacing: .02em; }
+.stage-title span { font: 400 11px/1.3 var(--font-mono); color: var(--hud-muted); }
+
+.loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--stage); color: var(--hud-ink); text-align: center; }
+.loading p { margin: 8px 0 0; font: 400 12px/1.4 var(--font-mono); color: var(--hud-muted); }
+.loading .bar { width: 220px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; margin: 12px auto 0; }
+.loading .bar i { display: block; height: 100%; width: 0; background: var(--hud-energy); transition: width .2s; }
+
+.console { min-width: 0; min-height: 0; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; }
+.console header { padding: 16px 18px 14px; border-bottom: 1px solid var(--line); }
+.console h1 { margin: 0; font: 400 22px/1.1 var(--font-display); letter-spacing: .01em; text-wrap: balance; }
+.console header p { margin: 6px 0 0; color: var(--muted); }
+.section { padding: 14px 18px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+.section:last-child { border-bottom: 0; }
+.panel { display: grid; gap: 12px; }
+.section h2 { margin: 0; font: 600 11px/1 var(--font-body); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.field { display: grid; gap: 6px; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.field-head label, .field-head span:first-child { font-weight: 500; }
+.field-head output { font: 600 12px/1 var(--font-mono); color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.hint { color: var(--muted); font-size: 12px; margin: 0; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 3px; }
+.seg button { font: 500 13px/1 var(--font-body); color: var(--ink); background: transparent; border: 0; border-radius: 6px; padding: 8px 6px; cursor: pointer; }
+.seg button:hover { background: var(--energy-soft); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent-ink); box-shadow: 0 1px 0 var(--line), inset 0 -2px 0 var(--accent); }
+.seg.is-big button { font: 400 14px/1 var(--font-display); padding: 11px 6px; letter-spacing: .02em; }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.btn { font: 600 13px/1 var(--font-body); border-radius: 9px; padding: 11px 12px; cursor: pointer; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); }
+.btn:hover { border-color: var(--energy); }
+.btn.is-primary { background: var(--energy); border-color: var(--energy); color: var(--on-energy); }
+.btn.is-primary:hover { filter: brightness(1.08); }
+.btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stepper { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.stepper button { height: 36px; border: 0; background: var(--surface-2); color: var(--ink); font: 600 16px/1 var(--font-mono); cursor: pointer; }
+.stepper button:hover { background: var(--energy-soft); }
+.stepper output { text-align: center; font: 600 14px/1 var(--font-mono); }
+.check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+ol.steps li::marker { font: 600 12px var(--font-mono); color: var(--accent-ink); }
+ol.steps b { font-weight: 600; }
+dl.specs { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; }
+dl.specs dt { color: var(--muted); }
+dl.specs dd { margin: 0; text-align: right; font: 500 12px/1.45 var(--font-mono); font-variant-numeric: tabular-nums; }
+.note { color: var(--muted); font-size: 12px; margin: 0; }
+:focus-visible { outline: 2px solid var(--energy); outline-offset: 2px; }
+
+@media (max-width: 860px) {
+  html, body { height: auto; }
+  .app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62vh auto; }
+  .console { overflow: visible; }
+  .hud { width: 214px; padding: 8px 10px; }
+  .hud .row { grid-template-columns: 66px 1fr 50px; }
+  .stage-title { display: none; }
+}
+@media (max-width: 420px) {
+  .hud { left: 8px; bottom: 8px; width: calc(100% - 16px); box-sizing: border-box; }
+}
+</style>
+
+<div class="app">
+  <section class="stage" id="stage" aria-label="3D-модель ПВО">
+    <div class="stage-title"><b>ПВО</b><span>болванка из примитивов игры</span></div>
+    <div class="views" role="group" aria-label="Камера">
+      <button type="button" data-view="overview" aria-pressed="true">Обзор</button>
+      <button type="button" data-view="launcher">Пусковая</button>
+      <button type="button" data-view="swarm">На рой</button>
+      <button type="button" data-view="game">Как в игре</button>
+    </div>
+    <div class="hud">
+      <span class="status" id="status">Загрузка</span>
+      <div class="row"><span class="k">Поворот</span><div class="meter"><span class="zero" style="left:50%"></span><i id="m-yaw"></i></div><span class="v" id="v-yaw">0°</span></div>
+      <div class="row"><span class="k">Наклон</span><div class="meter"><span class="zero" id="pitch-zero"></span><i id="m-pitch"></i></div><span class="v" id="v-pitch">0°</span></div>
+      <div class="row"><span class="k">В трубах</span><div class="pips" id="pips"><span></span><span></span><span></span><span></span><span></span><span></span></div><span class="v" id="v-loaded">6 / 6</span></div>
+      <div class="row"><span class="k">Перезарядка</span><div class="meter"><b id="m-reload"></b></div><span class="v" id="v-reload">—</span></div>
+      <div class="tally">
+        <span>пусков <b id="t-launched">0</b></span><span>подрывов <b id="t-bursts">0</b></span>
+        <span>задели 2+ <b id="t-multi">0</b></span><span>убито <b id="t-kills">0</b></span>
+      </div>
+      <div class="last" id="last">Ждёт рой</div>
+    </div>
+    <div class="loading" id="loading">
+      <div>
+        <b style="font: 400 16px var(--font-display)">Загружаю летающих жуков</b>
+        <div class="bar"><i id="load-bar"></i></div>
+        <p id="load-text">модель роя, ~3.5 МБ</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="console">
+    <header>
+      <h1>ПВО</h1>
+      <p>Ракетный комплекс против роёв летающих жуков. Ракеты с неконтактным взрывателем рвутся рядом с целью, и осколки задевают сразу нескольких.</p>
+    </header>
+
+    <div class="section">
+      <div class="seg is-big" role="group" aria-label="Режим">
+        <button type="button" id="mode-battle" data-mode="battle" aria-pressed="true">Бой</button>
+        <button type="button" id="mode-manual" data-mode="manual">Ручное</button>
+        <button type="button" id="mode-inspect" data-mode="inspect">Устройство</button>
+      </div>
+
+      <div id="panel-battle" class="panel">
+        <p class="hint">Рой летит к башне. ПВО выбирает самое плотное скопление в воздухе и пускает ракеты по одной, пока рой не накрыт.</p>
+        <div class="field">
+          <div class="field-head"><span>Жуков в рое</span></div>
+          <div class="stepper">
+            <button type="button" id="swarm-minus" aria-label="Меньше жуков">−</button>
+            <output id="swarm-count">12</output>
+            <button type="button" id="swarm-plus" aria-label="Больше жуков">+</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn is-primary" id="send-swarm">Выпустить рой</button>
+          <button type="button" class="btn" id="auto" aria-pressed="true">Рои сами: вкл</button>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Колонна под ПВО</span><output id="range-out">бьёт на 45 м</output></div>
+          <div class="seg" role="group" aria-label="Высота колонны">
+            <button type="button" data-height="0">земля</button>
+            <button type="button" data-height="1" aria-pressed="true">3 м</button>
+            <button type="button" data-height="2">6 м</button>
+            <button type="button" data-height="3">9 м</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-manual" class="panel" hidden>
+        <div class="field">
+          <div class="field-head"><label for="yaw">Поворот платформы</label><output id="yaw-out">0°</output></div>
+          <input type="range" id="yaw" min="-180" max="180" step="1" value="0">
+        </div>
+        <div class="field">
+          <div class="field-head"><label for="pitch">Наклон контейнера</label><output id="pitch-out">25°</output></div>
+          <input type="range" id="pitch" min="-5" max="85" step="1" value="25">
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn is-primary" id="fire-one">Пуск</button>
+          <button type="button" class="btn" id="fire-salvo">Залп всеми</button>
+        </div>
+        <p class="hint">Ракета уходит по оси контейнера. Если впереди есть летун, головка захватывает его сама; если нет, ракета самоликвидируется через 3,2 с.</p>
+      </div>
+
+      <div id="panel-inspect" class="panel" hidden>
+        <p class="hint">Подписи на модели. Радар крутится всегда, быстрее, когда ведёт рой.</p>
+        <h2>Как срабатывает взрыватель</h2>
+        <ol class="steps">
+          <li><b>Пуск.</b> Ракета выходит из трубы со скоростью 16 м/с строго по оси контейнера.</li>
+          <li><b>Разгон.</b> Двигатель за 0,5 с разгоняет её до 46 м/с, за ней тянется дым.</li>
+          <li><b>Наведение.</b> Через 0,15 с головка доворачивает её на упреждённую точку цели, не быстрее 240°/с.</li>
+          <li><b>Взведение.</b> Первые 0,3 с взрыватель заблокирован, чтобы ракета не рванула у своей пусковой.</li>
+          <li><b>Подрыв.</b> Ракета рвётся, как только любой летун оказывается в 2,2 м от её пути, или когда проскочила цель и начала удаляться.</li>
+          <li><b>Осколки.</b> Задевают всех в радиусе 4,5 м: 45 урона в центре, 45% на краю.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Стенд</h2>
+      <div class="field">
+        <div class="field-head"><span>Время</span><output id="time-out">1×</output></div>
+        <div class="seg" role="group" aria-label="Скорость времени">
+          <button type="button" data-time="1" aria-pressed="true">1×</button>
+          <button type="button" data-time="0.5">½×</button>
+          <button type="button" data-time="0.25">¼×</button>
+          <button type="button" data-time="0.1">⅒×</button>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="zones" checked> Зоны: взрыватель 2,2 м и осколки 4,5 м</label>
+      <label class="check"><input type="checkbox" id="labels-on"> Подписи частей</label>
+    </div>
+
+    <div class="section">
+      <h2>Характеристики</h2>
+      <dl class="specs">
+        <dt>Цели</dt><dd>только летуны в воздухе</dd>
+        <dt>Ракет в трубах</dt><dd>6</dd>
+        <dt>Между пусками</dt><dd>0,35 с</dd>
+        <dt>Перезарядка</dt><dd>1,2 с на трубу</dd>
+        <dt>Скорость ракеты</dt><dd>16 → 46 м/с</dd>
+        <dt>Срабатывание</dt><dd>2,2 м от летуна</dd>
+        <dt>Осколки</dt><dd>4,5 м, 45 → 20 урона</dd>
+        <dt>Наклон</dt><dd>−5°…+85°, 90°/с</dd>
+        <dt>Поворот</dt><dd>360°, 140°/с</dd>
+        <dt>Дальность</dt><dd>42 м + 3 м/уровень</dd>
+        <dt>Цена</dt><dd>160 металла</dd>
+      </dl>
+      <p class="note">Модель и логика повторяют игровую болванку (CitadelParts.AirDefense, MissileSystem). Числа — стартовое предложение, ещё не утверждены. Звука пока нет.</p>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+// ------------------------------------------------------------------ the game's numbers (WeaponStats.AirDefense)
+const W = {
+  rangeBase: 42, rangePerLevel: 3, interval: 0.35, damage: 45, splash: 4.5, splashFraction: 0.45,
+  speed: 46, launchSpeed: 16, boost: 0.5, guideDelay: 0.15, turnRate: 240, armTime: 0.3, fuse: 2.2, lifetime: 3.2,
+  magazine: 6, reload: 1.2, yawSpeed: 140, pitchSpeed: 90, minEl: -5, maxEl: 85, tolerance: 12, restEl: 25,
+  pedestalTop: 1.28, pivotY: 0.95, platformHeight: 0.38, levelHeight: 3, towerScale: 0.75,
+};
+const FLY = { hp: 60, speed: 7, scale: 2.4, aim: 0.45, radius: 1, cruise: 9 };
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const deltaAngle = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+const moveTowards = (c, t, m) => Math.abs(t - c) <= m ? t : c + Math.sign(t - c) * m;
+const moveTowardsAngle = (c, t, m) => { const d = deltaAngle(c, t); return Math.abs(d) <= m ? t : c + Math.sign(d) * m; };
+const wrap180 = (a) => ((a % 360) + 540) % 360 - 180;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ------------------------------------------------------------------ renderer, scene, camera
+const stage = $('#stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.prepend(renderer.domElement);
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.domElement.className = 'labels';
+stage.insertBefore(labelRenderer.domElement, renderer.domElement.nextSibling);
+
+const scene = new THREE.Scene();
+scene.background = skyTexture();
+scene.fog = new THREE.Fog(0xC4876C, 60, 190);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 600);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 3;
+controls.maxDistance = 120;
+controls.maxPolarAngle = rad(87);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 2.3));
+composer.addPass(new OutputPass());
+
+scene.add(new THREE.HemisphereLight(0xFFE2CC, 0x5C2F23, 0.85));
+const sun = new THREE.DirectionalLight(0xFFD9B4, 1.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 90 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+const rim = new THREE.DirectionalLight(0xA6C8FF, 0.6);
+rim.position.set(12, 9, -16);
+scene.add(rim);
+
+function skyTexture() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 512;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 512);
+  grd.addColorStop(0, '#2C2943'); grd.addColorStop(0.42, '#6A4E66'); grd.addColorStop(0.72, '#B9785F'); grd.addColorStop(1, '#E6A57C');
+  g.fillStyle = grd; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function sandTexture() {
+  const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d');
+  g.fillStyle = '#A8553B'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = Math.random() < 0.5 ? `rgba(70,28,18,${0.05 + Math.random() * 0.1})` : `rgba(235,160,120,${0.04 + Math.random() * 0.09})`;
+    g.beginPath(); g.arc(Math.random() * s, Math.random() * s, Math.random() < 0.95 ? rand(0.5, 1.6) : rand(2, 4), 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(40, 40); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function glowTexture() {
+  const s = 128, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.25, 'rgba(255,255,255,.55)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, s, s);
+  return new THREE.CanvasTexture(c);
+}
+const GLOW = glowTexture();
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(240, 96), new THREE.MeshStandardMaterial({ map: sandTexture(), roughness: 0.96 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+(function rocks() {
+  const mats = ['#8E4632', '#7A3C2C', '#A0573D'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  for (let i = 0; i < 16; i++) {
+    const a = rand(0, Math.PI * 2), r = rand(75, 150);
+    const cluster = new THREE.Group();
+    cluster.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    cluster.rotation.y = rand(0, Math.PI);
+    let y = 0, w = rand(8, 15), d = rand(6, 11);
+    for (let k = 0, n = 2 + Math.floor(Math.random() * 3); k < n; k++) {
+      const h = rand(1.8, 3.6);
+      const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, 0.6), mats[k % 3]);
+      m.position.set(rand(-0.8, 0.8), y + h / 2, rand(-0.8, 0.8));
+      m.castShadow = m.receiveShadow = true;
+      cluster.add(m);
+      y += h * 0.92; w *= rand(0.62, 0.85); d *= rand(0.62, 0.85);
+    }
+    scene.add(cluster);
+  }
+})();
+
+// ------------------------------------------------------------------ citadel parts (same primitives as CitadelParts.cs)
+const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
+const MAT = {
+  panel: new THREE.MeshStandardMaterial({ color: srgb(0.9, 0.88, 0.84), roughness: 0.65 }),
+  trim: new THREE.MeshStandardMaterial({ color: srgb(0.96, 0.5, 0.13), roughness: 0.6 }),
+  frame: new THREE.MeshStandardMaterial({ color: srgb(0.19, 0.19, 0.22), roughness: 0.65, metalness: 0.3 }),
+  glow: new THREE.MeshStandardMaterial({ color: srgb(0.35, 0.72, 1), emissive: srgb(0.3, 0.75, 1), emissiveIntensity: 6, roughness: 0.4 }),
+};
+const geoCache = new Map();
+function cached(key, make) { if (!geoCache.has(key)) geoCache.set(key, make()); return geoCache.get(key); }
+const Box = (x, y, z, r) => cached(`b${x}_${y}_${z}_${r}`, () => new RoundedBoxGeometry(x, y, z, 3, Math.min(r, x / 2, y / 2, z / 2)));
+const Frustum = (bottom, top, h) => cached(`f${bottom}_${top}_${h}`, () => new THREE.CylinderGeometry(top, bottom, h, 24));
+const Cyl = (r, h) => Frustum(r, r, h);
+const Sphere = (d) => cached(`s${d}`, () => new THREE.SphereGeometry(d / 2, 20, 14));
+const Torus = (R, r) => cached(`t${R}_${r}`, () => new THREE.TorusGeometry(R, r, 12, 40).rotateX(Math.PI / 2));
+const AlongZ = new THREE.Euler(Math.PI / 2, 0, 0), AlongX = new THREE.Euler(0, 0, Math.PI / 2);
+
+function part(parent, geo, mat, x, y, z, rot) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  if (rot) m.rotation.copy(rot);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function group(parent, name, x, y, z) {
+  const g = new THREE.Group(); g.name = name; g.position.set(x, y, z); parent.add(g); return g;
+}
+function fourSides(parent, geo, mat, x, y, z) {
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    const m = part(parent, geo, mat, x * Math.cos(a) + z * Math.sin(a), y, -x * Math.sin(a) + z * Math.cos(a));
+    m.rotation.y = a;
+  }
+}
+function fourCorners(parent, geo, mat, offset, y) {
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(parent, geo, mat, sx * offset, y, sz * offset);
+}
+
+function towerBlock(parent, y0) {
+  const t = group(parent, 'Block', 0, y0, 0);
+  t.scale.set(W.towerScale, 1, W.towerScale);
+  part(t, Box(3.7, 2.6, 3.7, 0.3), MAT.panel, 0, 1.45, 0);
+  part(t, Box(3.86, 0.36, 3.86, 0.12), MAT.frame, 0, 0.18, 0);
+  part(t, Box(3.88, 0.26, 3.88, 0.1), MAT.trim, 0, 2.86, 0);
+  fourCorners(t, Box(0.55, 2.3, 0.55, 0.15), MAT.trim, 1.62, 1.5);
+  fourSides(t, Box(1.7, 1.1, 0.14, 0.05), MAT.frame, 0, 1.2, 1.84);
+  fourSides(t, Box(1.3, 0.16, 0.1, 0.04), MAT.glow, 0, 1.98, 1.86);
+  fourSides(t, Box(0.22, 0.7, 0.1, 0.04), MAT.glow, 0.6, 1.2, 1.92);
+}
+function towerPlatform(parent, y0) {
+  const t = group(parent, 'Platform', 0, y0, 0);
+  t.scale.set(W.towerScale, 1, W.towerScale);
+  part(t, Box(3.9, 0.3, 3.9, 0.1), MAT.frame, 0, 0.15, 0);
+  part(t, Box(3.4, 0.1, 3.4, 0.04), MAT.panel, 0, 0.33, 0);
+  fourSides(t, Box(3.0, 0.12, 0.16, 0.05), MAT.trim, 0, 0.41, 1.8);
+  fourCorners(t, Box(0.42, 0.2, 0.42, 0.08), MAT.frame, 1.74, 0.42);
+  part(t, Torus(1.15, 0.06), MAT.glow, 0, 0.39, 0);
+}
+
+// The launcher itself: CitadelParts.Module (pedestal) + CitadelParts.AirDefense.
+const rig = {};
+function buildLauncher(parent) {
+  const t = group(parent, 'ПВО', 0, 0, 0);
+  part(t, Frustum(1.05, 0.95, 0.24), MAT.frame, 0, 0.12, 0);
+  fourCorners(t, Box(0.34, 0.3, 0.34, 0.1), MAT.trim, 0.6, 0.36);
+  part(t, Frustum(0.62, 0.5, 0.9), MAT.panel, 0, 0.69, 0);
+  part(t, Torus(0.54, 0.05), MAT.glow, 0, 0.9, 0);
+  part(t, Cyl(0.58, 0.14), MAT.trim, 0, 1.21, 0);
+
+  const yaw = group(t, 'Yaw', 0, W.pedestalTop, 0);
+  const pitch = group(yaw, 'Pitch', 0, W.pivotY, 0);
+  part(yaw, Cyl(0.66, 0.16), MAT.frame, 0, 0.08, 0);
+  part(yaw, Box(1.5, 0.12, 1.2, 0.04), MAT.panel, 0, 0.22, 0);
+  for (const s of [-1, 1]) {
+    part(yaw, Box(0.16, 0.9, 0.55, 0.06), MAT.frame, s * 0.74, 0.7, 0);
+    part(yaw, Box(0.18, 0.14, 0.57, 0.04), MAT.trim, s * 0.74, 1.12, 0);
+    part(yaw, Box(0.2, 0.3, 0.44, 0.07), MAT.trim, s * 0.75, 0.43, 0.6);
+  }
+  part(yaw, Box(0.32, 0.16, 0.5, 0.05), MAT.frame, 0, 0.26, -0.78);
+  part(yaw, Cyl(0.075, 1.5), MAT.frame, 0, 0.95, -0.95);
+  part(yaw, Cyl(0.13, 0.1), MAT.trim, 0, 1.62, -0.95);
+  const radar = group(yaw, 'Radar', 0, 1.68, -0.95);
+  part(radar, Cyl(0.1, 0.14), MAT.frame, 0, 0.07, 0);
+  const dish = group(radar, 'Antenna', 0, 0.28, 0);
+  dish.rotation.x = rad(-15);
+  part(dish, Box(1.0, 0.4, 0.08, 0.03), MAT.panel, 0, 0, 0);
+  part(dish, Box(1.04, 0.06, 0.12, 0.02), MAT.trim, 0, 0.22, 0);
+  part(dish, Box(1.04, 0.06, 0.12, 0.02), MAT.trim, 0, -0.22, 0);
+  part(dish, Box(0.8, 0.05, 0.03, 0.01), MAT.glow, 0, 0.05, 0.05);
+  part(dish, Box(0.8, 0.05, 0.03, 0.01), MAT.glow, 0, -0.07, 0.05);
+  part(dish, Box(0.14, 0.3, 0.14, 0.04), MAT.frame, 0, -0.12, -0.08);
+
+  part(pitch, Box(1.2, 0.74, 1.95, 0.08), MAT.panel, 0, 0, 0.5);
+  part(pitch, Box(1.24, 0.78, 0.12, 0.04), MAT.trim, 0, 0, 0.02);
+  part(pitch, Box(1.24, 0.78, 0.12, 0.04), MAT.trim, 0, 0, 1.12);
+  part(pitch, Box(1.0, 0.52, 0.06, 0.02), MAT.frame, 0, 0, -0.48);
+  part(pitch, Box(1.16, 0.7, 0.05, 0.02), MAT.frame, 0, 0, 1.47);
+  for (const s of [-1, 1]) {
+    part(pitch, Cyl(0.17, 0.14), MAT.frame, s * 0.66, 0, 0, AlongX);
+    part(pitch, Cyl(0.08, 0.15), MAT.glow, s * 0.66, 0, 0, AlongX);
+  }
+  part(pitch, Box(0.34, 0.16, 0.32, 0.05), MAT.frame, 0, 0.45, 0.2);
+  part(pitch, Frustum(0.07, 0.22, 0.12), MAT.panel, 0, 0.5, 0.42, AlongZ);
+  part(pitch, Sphere(0.08), MAT.glow, 0, 0.5, 0.5);
+  rig.tubes = []; rig.loaded = [];
+  for (let i = 0; i < 6; i++) {
+    const x = (i % 3 - 1) * 0.36, y = i < 3 ? 0.18 : -0.18;
+    part(pitch, Cyl(0.15, 0.06), MAT.frame, x, y, 1.48, AlongZ);
+    const nose = group(pitch, 'Missile' + i, x, y, 1.5);
+    part(nose, Cyl(0.1, 0.05), MAT.panel, 0, 0, -0.01, AlongZ);
+    part(nose, Frustum(0.1, 0.02, 0.24), MAT.trim, 0, 0, 0.12, AlongZ);
+    rig.loaded.push(nose);
+    rig.tubes.push(group(pitch, 'Tube' + i, x, y, 1.5));
+  }
+  Object.assign(rig, { root: t, yaw, pitch, radar, dish });
+  return t;
+}
+
+function missileMesh() {
+  const t = new THREE.Group();
+  part(t, Cyl(0.09, 0.9), MAT.panel, 0, 0, 0, AlongZ);
+  part(t, Frustum(0.09, 0.015, 0.26), MAT.trim, 0, 0, 0.58, AlongZ);
+  part(t, Cyl(0.095, 0.06), MAT.trim, 0, 0, -0.2, AlongZ);
+  for (let i = 0; i < 4; i++) {
+    const a = rad(45 + i * 90);
+    const f = part(t, Box(0.02, 0.3, 0.22, 0.008), MAT.frame, -Math.sin(a) * 0.15, Math.cos(a) * 0.15, -0.36);
+    f.rotation.z = a;
+  }
+  t.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  return t;
+}
+
+const world = new THREE.Group();
+scene.add(world);
+const towerGroup = new THREE.Group();
+world.add(towerGroup);
+const launcher = buildLauncher(world);
+let levels = 1;
+function buildTower(n) {
+  levels = n;
+  towerGroup.clear();
+  for (let i = 0; i < n; i++) towerBlock(towerGroup, i * W.levelHeight);
+  const top = n * W.levelHeight;
+  towerPlatform(towerGroup, top);
+  launcher.position.y = top + W.platformHeight;
+  sun.target.position.set(0, top, 0);
+  sun.position.set(-16, top + 26, 13);
+  rangeRing.scale.setScalar(range());
+  $('#range-out').textContent = `бьёт на ${range()} м`;
+}
+const range = () => W.rangeBase + W.rangePerLevel * levels;
+const rangeRing = new THREE.Mesh(new THREE.RingGeometry(0.99, 1, 200), new THREE.MeshBasicMaterial({
+  color: new THREE.Color(0.35, 0.75, 1.6), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+rangeRing.rotation.x = -Math.PI / 2;
+rangeRing.position.y = 0.04;
+scene.add(rangeRing);
+
+// labels for the "Устройство" view
+const labels = [];
+function label(text, sub, cls, parent, x, y, z) {
+  const el = document.createElement('div');
+  el.className = 'part-label ' + cls;
+  el.innerHTML = `${text}<small>${sub}</small>`;
+  const o = new CSS2DObject(el);
+  o.position.set(x, y, z);
+  parent.add(o);
+  labels.push(o);
+}
+label('Обзорный радар', 'крутится на мачте', '', rig.radar, 0.7, 0.55, 0);
+label('Антенна наведения', 'смотрит вдоль труб', '', rig.pitch, 0, 0.85, 0.45);
+label('Пусковой контейнер', '6 труб, наклон −5°…+85°', 'is-orange', rig.pitch, 0.95, 0.1, 1.0);
+label('Вилка и поворот', '360°, 140°/с', 'is-orange', rig.yaw, -1.1, 0.5, 0.3);
+function setLabels(v) { for (const l of labels) l.visible = v; }
+setLabels(false);
+
+// ------------------------------------------------------------------ effects
+const particles = [], particlePool = [];
+function particle(pos, color, size0, size1, life, opts = {}) {
+  let s = particlePool.pop();
+  if (!s) { s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, depthWrite: false, transparent: true })); scene.add(s); }
+  s.visible = true;
+  s.material.blending = opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending;
+  s.material.color.copy(color);
+  s.material.opacity = opts.opacity ?? 1;
+  s.position.copy(pos);
+  particles.push({ s, age: 0, life, size0, size1, vel: opts.vel ? opts.vel.clone() : null, gravity: opts.gravity || 0, opacity: opts.opacity ?? 1 });
+}
+const C = {
+  flame: new THREE.Color(5, 2.6, 0.9), smoke: new THREE.Color(0.86, 0.82, 0.8), burst: new THREE.Color(5, 3, 1.3),
+  burstSmoke: new THREE.Color(0.32, 0.3, 0.29), fragment: new THREE.Color(5, 3.4, 1.6), death: new THREE.Color(1.4, 0.4, 0.6),
+  backblast: new THREE.Color(0.85, 0.8, 0.76),
+};
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age += dt;
+    const t = p.age / p.life;
+    if (t >= 1) { p.s.visible = false; particlePool.push(p.s); particles.splice(i, 1); continue; }
+    if (p.vel) { p.vel.y += p.gravity * dt; p.s.position.addScaledVector(p.vel, dt); }
+    p.s.scale.setScalar(p.size0 + (p.size1 - p.size0) * (1 - (1 - t) * (1 - t)));
+    p.s.material.opacity = p.opacity * (1 - t);
+  }
+}
+
+// Zone visuals: the fuse sphere around a missile and the fragment sphere at a burst.
+const fuseGeo = new THREE.SphereGeometry(1, 24, 16);
+const fuseMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.4, 2.4), wireframe: true, transparent: true, opacity: 0.35, depthWrite: false });
+const blasts = [];
+function blastSphere(pos) {
+  const m = new THREE.Mesh(fuseGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.2, 0.4), wireframe: true, transparent: true, opacity: 0.6, depthWrite: false }));
+  m.position.copy(pos);
+  m.scale.setScalar(W.splash);
+  scene.add(m);
+  blasts.push({ m, age: 0 });
+}
+function updateBlasts(dt) {
+  for (let i = blasts.length - 1; i >= 0; i--) {
+    const b = blasts[i];
+    b.age += dt;
+    b.m.material.opacity = 0.6 * (1 - b.age / 0.9);
+    if (b.age >= 0.9) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); }
+  }
+}
+
+// ------------------------------------------------------------------ flyers
+let flyTemplate = null, flyClips = {};
+const flyers = [];
+function airborne(e) { return !e.dead && e.state === 'air'; }
+function aimPoint(e) { return e.pos.clone().setY(e.pos.y + FLY.aim); }
+function spawnFlyer(pos, dir) {
+  const obj = SkeletonUtils.clone(flyTemplate);
+  obj.scale.setScalar(FLY.scale);
+  const mats = [];
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.frustumCulled = false;
+    o.material = o.material.clone(); o.material.emissive = new THREE.Color(1, 0.45, 0.35); o.material.emissiveIntensity = 0;
+    mats.push(o.material);
+  });
+  const mixer = new THREE.AnimationMixer(obj);
+  const fly = mixer.clipAction(flyClips.Fly); fly.play(); fly.time = Math.random() * flyClips.Fly.duration;
+  scene.add(obj);
+  const e = { obj, mats, mixer, fly, pos: pos.clone(), vel: dir.clone().multiplyScalar(FLY.speed), hp: FLY.hp, incoming: 0,
+    dead: false, deathT: 0, flash: 0, state: 'air', t: 0, wobble: rand(0, 10), alt: pos.y };
+  flyers.push(e);
+  return e;
+}
+function sendSwarm(n) {
+  if (!flyTemplate) return;
+  const a = rand(0, Math.PI * 2), dist = range() + rand(10, 18);
+  const centre = new THREE.Vector3(Math.sin(a) * dist, 0, Math.cos(a) * dist);
+  const dir = new THREE.Vector3(-centre.x, 0, -centre.z).normalize();
+  const side = new THREE.Vector3(dir.z, 0, -dir.x);
+  for (let i = 0; i < n; i++) {
+    const p = centre.clone().addScaledVector(side, rand(-7, 7)).addScaledVector(dir, rand(-6, 6));
+    p.y = FLY.cruise + rand(0, 3) + towerTop() * 0.4;
+    spawnFlyer(p, dir);
+  }
+}
+const towerTop = () => levels * W.levelHeight;
+function killFlyer(e) {
+  e.dead = true;
+  stats.kills++;
+  particle(aimPoint(e), C.death, 0.6, 3, 0.45);
+}
+function removeFlyer(e) {
+  scene.remove(e.obj);
+  for (const m of e.mats) m.dispose();
+  flyers.splice(flyers.indexOf(e), 1);
+}
+function updateFlyers(dt) {
+  const half = 1.45;   // half width of the 3 m tower
+  for (const e of [...flyers]) {
+    if (e.dead) {
+      e.deathT += dt;
+      e.pos.y -= 9 * dt * e.deathT * 4;
+      e.obj.position.copy(e.pos);
+      e.obj.scale.setScalar(FLY.scale * Math.max(0.2, 1 - e.deathT));
+      if (e.deathT > 0.6 || e.pos.y < 0) removeFlyer(e);
+      continue;
+    }
+    e.t += dt;
+    const prev = e.pos.clone();
+    if (e.state === 'air') {
+      // Cruise towards the tower, slightly wavering, keep apart from neighbours; latch on when there.
+      const to = new THREE.Vector3(-e.pos.x, 0, -e.pos.z);
+      const flat = to.length();
+      const want = to.normalize();
+      want.addScaledVector(new THREE.Vector3(want.z, 0, -want.x), Math.sin(e.t * 1.3 + e.wobble) * 0.35);
+      for (const o of flyers) {
+        if (o === e || o.dead || o.state !== 'air') continue;
+        const d = e.pos.clone().sub(o.pos); const l = d.length();
+        if (l < 2.2 && l > 1e-3) want.addScaledVector(d.divideScalar(l), (2.2 - l) * 0.8);
+      }
+      want.y = 0; want.normalize();
+      e.vel.lerp(want.multiplyScalar(FLY.speed), Math.min(1, dt * 2));
+      const targetAlt = Math.max(e.alt, towerTop() + 2.5);
+      const desiredY = flat < 12 ? Math.max(towerTop() + 1.8, targetAlt - (12 - flat) * 0.6) : targetAlt;
+      e.pos.addScaledVector(e.vel, dt);
+      e.pos.y += (desiredY - e.pos.y) * Math.min(1, dt * 1.5);
+      if (flat < half + 1.2) {
+        // Clings to the side of the tower facing it: no longer a target for the air defence.
+        e.state = 'latched';
+        const n = new THREE.Vector3(e.pos.x, 0, e.pos.z);
+        const ax = Math.abs(n.x) > Math.abs(n.z) ? new THREE.Vector3(Math.sign(n.x), 0, 0) : new THREE.Vector3(0, 0, Math.sign(n.z));
+        e.pos.set(ax.x * (half + 0.1) + (ax.x === 0 ? clamp(e.pos.x, -half + 0.5, half - 0.5) : 0), rand(1, Math.max(1.2, towerTop() - 0.8)),
+          ax.z * (half + 0.1) + (ax.z === 0 ? clamp(e.pos.z, -half + 0.5, half - 0.5) : 0));
+        e.normal = ax;
+        if (flyClips.AttackWall) { const atk = e.mixer.clipAction(flyClips.AttackWall); atk.reset().play(); e.fly.crossFadeTo(atk, 0.2, false); }
+      }
+      e.obj.position.copy(e.pos);
+      e.obj.rotation.set(0, Math.atan2(e.vel.x, e.vel.z), 0);
+    } else {
+      // On the wall: belly to the face, head up. Removed after a while so the range keeps going.
+      e.obj.position.copy(e.pos);
+      const n = e.normal, up = new THREE.Vector3(0, 1, 0);
+      e.obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(n, up), n, up));
+      if (e.t > 9) { killFlyer(e); stats.kills--; }
+    }
+    e.velNow = e.pos.clone().sub(prev).divideScalar(Math.max(dt, 1e-4));
+    e.flash = Math.max(0, e.flash - dt * 7);
+    for (const m of e.mats) m.emissiveIntensity = e.flash * 1.6;
+    e.mixer.update(dt);
+  }
+}
+function damage(e, amount) {
+  if (e.dead) return false;
+  e.hp -= amount;
+  e.flash = 1;
+  if (e.hp <= 0) { killFlyer(e); return true; }
+  return false;
+}
+
+// ------------------------------------------------------------------ launcher logic (port of TurretSystem.TickLauncher)
+const L = { yaw: 30, el: W.restEl, cooldown: 0, retarget: 0, loaded: W.magazine, reload: 0, radar: 0, target: null, salvo: 0 };
+const stats = { launched: 0, bursts: 0, multi: 0, kills: 0, prox: 0, pass: 0, self: 0, lastHits: -1 };
+let mode = 'battle', timeScale = 1, swarmSize = 12, autoSwarms = true, swarmTimer = 1.5;
+const pivot = new THREE.Vector3();
+
+function pivotWorld(out) { rig.pitch.updateWorldMatrix(true, false); return rig.pitch.getWorldPosition(out); }
+function aimAngles(aim) {
+  const yawPos = new THREE.Vector3(); rig.yaw.getWorldPosition(yawPos);
+  const d = aim.clone().sub(yawPos);
+  const heading = deg(Math.atan2(d.x, d.z));
+  const flat = Math.max(Math.hypot(d.x, d.z), 0.01);
+  const p = pivotWorld(new THREE.Vector3());
+  return { heading, elevation: deg(Math.atan2(aim.y - p.y, flat)) };
+}
+const doomed = (e) => e.hp - e.incoming <= 0;
+function solve(e) {
+  if (!airborne(e) || doomed(e)) return null;
+  const yawPos = new THREE.Vector3(); rig.yaw.getWorldPosition(yawPos);
+  const ap = aimPoint(e);
+  if (Math.hypot(ap.x - yawPos.x, ap.z - yawPos.z) > range()) return null;
+  const p = pivotWorld(new THREE.Vector3());
+  const speed = (W.launchSpeed + W.speed) * 0.5;
+  let aim = ap.clone();
+  for (let i = 0; i < 3; i++) aim = ap.clone().addScaledVector(e.velNow || e.vel, aim.distanceTo(p) / speed);
+  const { elevation } = aimAngles(aim);
+  if (elevation < W.minEl || elevation > W.maxEl) return null;
+  return aim;
+}
+function pickSwarm() {
+  let best = null, bestScore = Infinity, bestAim = null;
+  const r2 = W.splash * W.splash;
+  for (const e of flyers) {
+    if (!airborne(e) || doomed(e)) continue;
+    let swarm = 0;
+    const ae = aimPoint(e);
+    for (const o of flyers) if (o !== e && airborne(o) && !doomed(o) && aimPoint(o).distanceToSquared(ae) <= r2) swarm++;
+    const score = -12 * swarm + 0.5 * Math.hypot(e.pos.x, e.pos.z) - (L.target === e ? 5 : 0);
+    if (score >= bestScore) continue;
+    const a = solve(e);
+    if (!a) continue;
+    best = e; bestScore = score; bestAim = a;
+  }
+  return { target: best, aim: bestAim };
+}
+function setAngles() {
+  rig.yaw.rotation.y = rad(L.yaw);
+  rig.pitch.rotation.x = -rad(L.el);
+}
+let tracking = false;
+function tickLauncher(dt) {
+  L.cooldown -= dt; L.retarget -= dt;
+  if (L.loaded < W.magazine) {
+    L.reload += dt;
+    if (L.reload >= W.reload) { L.reload = 0; rig.loaded[L.loaded].visible = true; L.loaded++; }
+  } else L.reload = 0;
+
+  let aim = null;
+  if (mode === 'battle') {
+    if (L.target) aim = solve(L.target);
+    if (!aim || L.retarget <= 0) { const r = pickSwarm(); L.target = r.target; aim = r.aim; L.retarget = 0.4; }
+  }
+  tracking = !!aim;
+  L.radar = (L.radar + (tracking ? 300 : 110) * dt) % 360;
+  rig.radar.rotation.y = rad(L.radar);
+
+  let wantYaw = L.yaw, wantEl = W.restEl;
+  if (mode === 'manual') { wantYaw = +$('#yaw').value; wantEl = +$('#pitch').value; }
+  else if (mode === 'inspect') { wantYaw = -45; wantEl = 30; }   // side on to the camera, radar in view
+  else if (aim) { const a = aimAngles(aim); wantYaw = a.heading; wantEl = a.elevation; }
+  L.yaw = moveTowardsAngle(L.yaw, wantYaw, W.yawSpeed * dt);
+  L.el = moveTowards(L.el, clamp(wantEl, W.minEl, W.maxEl), W.pitchSpeed * dt);
+  setAngles();
+
+  const p = pivotWorld(pivot);
+  const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(rig.pitch.getWorldQuaternion(new THREE.Quaternion()));
+  if (mode === 'battle') {
+    const ready = aim && L.loaded > 0 && L.cooldown <= 0 && rad2deg(forward.angleTo(aim.clone().sub(p))) <= W.tolerance;
+    if (ready) { L.cooldown = W.interval; launch(L.target); }
+    else L.cooldown = Math.max(L.cooldown, 0);
+  } else if (mode === 'manual' && L.salvo > 0 && L.loaded > 0 && L.cooldown <= 0) {
+    L.salvo--; L.cooldown = W.interval; launch(null);
+  } else L.cooldown = Math.max(L.cooldown, 0);
+}
+const rad2deg = (r) => r * 180 / Math.PI;
+
+// ------------------------------------------------------------------ missiles (port of MissileSystem)
+const missiles = [], missilePool = [];
+function takeMissile() {
+  let v = missilePool.pop();
+  if (!v) {
+    const body = missileMesh();
+    const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: C.flame, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    flame.position.set(0, 0, -0.7);
+    body.add(flame);
+    const fuse = new THREE.Mesh(fuseGeo, fuseMat);
+    fuse.scale.setScalar(W.fuse);
+    scene.add(body, fuse);
+    v = { body, flame, fuse };
+  }
+  v.body.visible = true;
+  return v;
+}
+function launch(target) {
+  const k = L.loaded - 1;
+  const tube = rig.tubes[k];
+  tube.updateWorldMatrix(true, false);
+  const pos = tube.getWorldPosition(new THREE.Vector3());
+  const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(tube.getWorldQuaternion(new THREE.Quaternion())).normalize();
+  const m = { v: takeMissile(), pos, dir, speed: W.launchSpeed, age: 0, closest: Infinity, target, booked: [], smoke: 0 };
+  if (target) {
+    const ta = aimPoint(target);
+    for (const e of flyers) {
+      if (!airborne(e)) continue;
+      if (e !== target && aimPoint(e).distanceTo(ta) > W.splash * 0.6) continue;
+      const amount = e === target ? W.damage * 0.8 : W.damage * W.splashFraction;
+      e.incoming += amount;
+      m.booked.push([e, amount]);
+    }
+  }
+  missiles.push(m);
+  rig.loaded[k].visible = false;
+  L.loaded--;
+  stats.launched++;
+  particle(pos, C.burst, 0.3, 1.4, 0.1);
+  particle(pos.clone().addScaledVector(dir, -1.9), C.backblast, 0.4, 2.2, 0.7, { additive: false, opacity: 0.5 });
+  updateMissileVisual(m, 0);
+}
+function reacquire(m) {
+  let best = null, bestD = 18;
+  for (const e of flyers) {
+    if (!airborne(e)) continue;
+    const to = aimPoint(e).sub(m.pos); const d = to.length();
+    if (d < bestD && to.dot(m.dir) > d * 0.2) { bestD = d; best = e; }
+  }
+  return best;
+}
+function closestOnSegment(a, b, p) {
+  const ab = b.clone().sub(a); const l2 = ab.lengthSq();
+  if (l2 < 1e-8) return a.clone();
+  return a.clone().addScaledVector(ab, clamp(p.clone().sub(a).dot(ab) / l2, 0, 1));
+}
+function rotateTowards(from, to, maxAngle) {
+  const angle = from.angleTo(to);
+  if (angle < 1e-5) return to.clone();
+  return from.clone().lerp(to, Math.min(1, maxAngle / angle)).normalize();   // close enough to a slerp for small steps
+}
+function updateMissiles(dt) {
+  const towerHalf = 1.5 * 0.98, top = towerTop() + W.platformHeight;
+  for (let i = missiles.length - 1; i >= 0; i--) {
+    const m = missiles[i];
+    m.age += dt;
+    m.speed = THREE.MathUtils.lerp(W.launchSpeed, W.speed, clamp(m.age / W.boost, 0, 1));
+    if (m.age > W.guideDelay) {
+      if (!m.target || !airborne(m.target)) { m.target = reacquire(m); m.closest = Infinity; }
+      if (m.target) {
+        const ap = aimPoint(m.target);
+        const lead = ap.clone().addScaledVector(m.target.velNow || m.target.vel, ap.distanceTo(m.pos) / Math.max(m.speed, 1));
+        m.dir = rotateTowards(m.dir, lead.sub(m.pos).normalize(), rad(W.turnRate) * dt);
+      }
+    }
+    const from = m.pos.clone();
+    m.pos.addScaledVector(m.dir, m.speed * dt);
+    let solid = m.pos.y <= 0.05 || (Math.abs(m.pos.x) < towerHalf && Math.abs(m.pos.z) < towerHalf && m.pos.y < top && m.age > 0.1);
+    let burst = false, at = m.pos.clone();
+    if (m.age >= W.armTime) {
+      let best = W.fuse;
+      for (const e of flyers) {
+        if (!airborne(e)) continue;
+        const ap = aimPoint(e);
+        const c = closestOnSegment(from, m.pos, ap);
+        const d = ap.distanceTo(c) - FLY.radius * 0.5;
+        if (d <= best) { best = d; at = c; burst = true; }
+      }
+      if (burst) stats.prox++;
+      else if (m.target) {
+        const d = aimPoint(m.target).distanceTo(m.pos);
+        if (d > m.closest + 0.05 && m.closest < W.fuse * 2) { burst = true; stats.pass++; }
+        m.closest = Math.min(m.closest, d);
+      }
+    }
+    if (!burst && (solid || m.age >= W.lifetime)) { burst = true; if (!solid) stats.self++; }
+    if (burst) {
+      detonate(at);
+      for (const [e, amount] of m.booked) e.incoming = Math.max(0, e.incoming - amount);
+      m.v.body.visible = false; m.v.fuse.visible = false;
+      missilePool.push(m.v);
+      missiles.splice(i, 1);
+      continue;
+    }
+    updateMissileVisual(m, dt);
+  }
+}
+function updateMissileVisual(m, dt) {
+  m.v.body.position.copy(m.pos);
+  m.v.body.lookAt(m.pos.clone().add(m.dir));
+  const boost = m.age < W.boost;
+  m.v.flame.scale.setScalar((boost ? 0.95 : 0.55) * rand(0.85, 1.15));
+  m.v.fuse.position.copy(m.pos);
+  m.v.fuse.visible = $('#zones').checked && m.age >= W.armTime;
+  m.smoke -= dt;
+  if (m.smoke <= 0) {
+    m.smoke = 0.025;
+    particle(m.pos.clone().addScaledVector(m.dir, -0.7), C.smoke, 0.18, boost ? 1.1 : 0.8, 0.9, { additive: false, opacity: 0.42 });
+  }
+}
+function detonate(at) {
+  let hits = 0;
+  for (const e of flyers) {
+    if (e.dead) continue;
+    const d = Math.max(aimPoint(e).distanceTo(at) - FLY.radius * 0.5, 0);
+    if (d > W.splash) continue;
+    hits++;
+    damage(e, W.damage * THREE.MathUtils.lerp(1, W.splashFraction, d / W.splash));
+  }
+  stats.bursts++;
+  if (hits >= 2) stats.multi++;
+  stats.lastHits = hits;
+  particle(at, C.burst, 0.6, 3.6, 0.2);
+  particle(at, C.burstSmoke, 1, 5.2, 1.1, { additive: false, opacity: 0.7 });
+  for (let k = 0; k < 14; k++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(rand(14, 22));
+    particle(at, C.fragment, 0.22, 0.06, W.splash / 18, { vel: v });
+  }
+  if ($('#zones').checked) blastSphere(at);
+}
+
+// ------------------------------------------------------------------ simulation
+let lastBurstShown = 0;
+function update(dt, realDt) {
+  if (mode === 'battle' && autoSwarms) {
+    const alive = flyers.filter((e) => !e.dead).length;
+    swarmTimer -= dt;
+    if (alive === 0 && swarmTimer <= 0) { sendSwarm(swarmSize); swarmTimer = 2.5; }
+    if (alive > 0) swarmTimer = Math.max(swarmTimer, 1.2);
+  }
+  tickLauncher(dt);
+  updateMissiles(dt);
+  updateFlyers(dt);
+  updateParticles(dt);
+  updateBlasts(dt);
+}
+
+// ------------------------------------------------------------------ camera presets
+const VIEWS = {
+  overview: { pos: [12, 7, 15], target: [0, 2.2, 0] },
+  launcher: { pos: [4.6, 3.2, 5.2], target: [0, 1.9, 0.4] },
+  swarm: { pos: [-5, 4.5, -7], target: [10, 7, 20] },
+  game: { pos: [34, 34, 42], target: [0, 0, 0] },
+};
+let camTween = null;
+function setView(name, instant = false) {
+  const v = VIEWS[name];
+  const base = launcher.position.y;
+  const fit = name === 'swarm' ? 1 : Math.max(1, 1.25 / Math.max(camera.aspect, 0.3));
+  const toTarget = new THREE.Vector3(...v.target).add(new THREE.Vector3(0, base, 0));
+  let toPos = new THREE.Vector3(...v.pos).add(new THREE.Vector3(0, base, 0));
+  if (name === 'swarm' && L.target) {
+    // Look past the launcher towards the swarm it is tracking.
+    const ap = aimPoint(L.target);
+    const away = new THREE.Vector3(ap.x, 0, ap.z).normalize();
+    toPos = new THREE.Vector3(0, base, 0).addScaledVector(away, -7).add(new THREE.Vector3(0, 4.5, 0));
+    toTarget.copy(ap);
+  } else toPos = toPos.sub(toTarget).multiplyScalar(fit).add(toTarget);
+  if (name === 'game') toTarget.y = 1;
+  for (const b of $$('.views button')) b.setAttribute('aria-pressed', String(b.dataset.view === name));
+  if (instant) { camera.position.copy(toPos); controls.target.copy(toTarget); controls.update(); return; }
+  camTween = { t: 0, fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos, toTarget };
+}
+function updateCamTween(realDt) {
+  if (!camTween) return;
+  camTween.t = Math.min(1, camTween.t + realDt / 0.7);
+  const t = camTween.t, e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  camera.position.lerpVectors(camTween.fromPos, camTween.toPos, e);
+  controls.target.lerpVectors(camTween.fromTarget, camTween.toTarget, e);
+  if (camTween.t >= 1) camTween = null;
+}
+controls.addEventListener('start', () => { camTween = null; for (const b of $$('.views button')) b.setAttribute('aria-pressed', 'false'); });
+
+// ------------------------------------------------------------------ HUD
+const pitchSpan = W.maxEl - W.minEl;
+$('#pitch-zero').style.left = `${(-W.minEl / pitchSpan) * 100}%`;
+let hudTimer = 0;
+function updateHud(realDt) {
+  hudTimer -= realDt;
+  if (hudTimer > 0) return;
+  hudTimer = 0.08;
+  const y = wrap180(L.yaw);
+  $('#v-yaw').textContent = `${y >= 0 ? '+' : ''}${y.toFixed(0)}°`;
+  $('#m-yaw').style.left = `calc(${((y + 180) / 360) * 100}% - 1.5px)`;
+  $('#v-pitch').textContent = `${L.el >= 0 ? '+' : ''}${L.el.toFixed(0)}°`;
+  $('#m-pitch').style.left = `calc(${((L.el - W.minEl) / pitchSpan) * 100}% - 1.5px)`;
+  $$('#pips span').forEach((s, i) => s.classList.toggle('on', i < L.loaded));
+  $('#v-loaded').textContent = `${L.loaded} / 6`;
+  $('#m-reload').style.width = L.loaded < W.magazine ? `${(L.reload / W.reload) * 100}%` : '0%';
+  $('#v-reload').textContent = L.loaded < W.magazine ? `${(W.reload - L.reload).toFixed(1)} с` : '—';
+  $('#t-launched').textContent = stats.launched;
+  $('#t-bursts').textContent = stats.bursts;
+  $('#t-multi').textContent = stats.multi;
+  $('#t-kills').textContent = stats.kills;
+  $('#last').innerHTML = stats.lastHits < 0 ? 'Ждёт рой'
+    : `последний подрыв задел <b>${stats.lastHits}</b> ${plural(stats.lastHits)} · рядом с целью ${stats.prox}, проскочил ${stats.pass}, сам ${stats.self}`;
+  const st = $('#status');
+  let text, cls = '';
+  if (mode === 'inspect') text = 'Устройство';
+  else if (mode === 'manual') text = L.salvo > 0 ? 'Залп' : 'Ручное управление';
+  else if (missiles.length > 0) { text = 'Ракеты в воздухе'; cls = ' is-fire'; }
+  else if (tracking) text = L.loaded > 0 ? 'Наведение на рой' : 'Перезарядка';
+  else if (flyers.some((e) => !e.dead && e.state === 'latched')) { text = 'Жуки на башне: не цель для ПВО'; cls = ' is-warn'; }
+  else text = 'Радар ищет рой';
+  st.textContent = text;
+  st.className = 'status' + cls;
+}
+const plural = (n) => n % 10 === 1 && n % 100 !== 11 ? 'жука' : 'жуков';
+
+// ------------------------------------------------------------------ UI wiring
+function setMode(m) {
+  mode = m;
+  for (const b of $$('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+  $('#panel-battle').hidden = m !== 'battle';
+  $('#panel-manual').hidden = m !== 'manual';
+  $('#panel-inspect').hidden = m !== 'inspect';
+  rangeRing.visible = m === 'battle';
+  $('#labels-on').checked = m === 'inspect' || $('#labels-on').checked && m !== 'battle';
+  setLabels($('#labels-on').checked);
+  L.target = null; L.salvo = 0;
+  if (m === 'inspect') { for (const e of [...flyers]) removeFlyer(e); setView('launcher'); }
+  if (m === 'manual') { $('#yaw').value = Math.round(wrap180(L.yaw)); $('#pitch').value = Math.round(L.el); syncOutputs(); }
+}
+for (const b of $$('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode));
+for (const b of $$('.views button')) b.addEventListener('click', () => setView(b.dataset.view));
+for (const b of $$('[data-height]')) b.addEventListener('click', () => {
+  for (const o of $$('[data-height]')) o.setAttribute('aria-pressed', String(o === b));
+  buildTower(+b.dataset.height);
+  setView('overview');
+});
+for (const b of $$('[data-time]')) b.addEventListener('click', () => {
+  timeScale = +b.dataset.time;
+  for (const o of $$('[data-time]')) o.setAttribute('aria-pressed', String(o === b));
+  $('#time-out').textContent = b.textContent;
+});
+function setSwarm(n) { swarmSize = clamp(n, 3, 24); $('#swarm-count').textContent = swarmSize; }
+$('#swarm-minus').addEventListener('click', () => setSwarm(swarmSize - 3));
+$('#swarm-plus').addEventListener('click', () => setSwarm(swarmSize + 3));
+$('#send-swarm').addEventListener('click', () => sendSwarm(swarmSize));
+$('#auto').addEventListener('click', () => {
+  autoSwarms = !autoSwarms;
+  $('#auto').textContent = autoSwarms ? 'Рои сами: вкл' : 'Рои сами: выкл';
+  $('#auto').setAttribute('aria-pressed', String(autoSwarms));
+});
+function syncOutputs() {
+  $('#yaw-out').textContent = `${$('#yaw').value}°`;
+  $('#pitch-out').textContent = `${$('#pitch').value}°`;
+}
+$('#yaw').addEventListener('input', syncOutputs);
+$('#pitch').addEventListener('input', syncOutputs);
+$('#fire-one').addEventListener('click', () => { if (L.loaded > 0 && L.cooldown <= 0) { L.cooldown = W.interval; launch(null); } });
+$('#fire-salvo').addEventListener('click', () => { L.salvo = L.loaded; });
+$('#labels-on').addEventListener('change', () => setLabels($('#labels-on').checked));
+
+// ------------------------------------------------------------------ loading, resize, loop
+async function loadModel(url, approxBytes) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const total = +res.headers.get('content-length') || approxBytes;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    $('#load-bar').style.width = Math.min(100, (got / total) * 100).toFixed(0) + '%';
+  }
+  const all = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const bin = atob(new TextDecoder().decode(all).trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new GLTFLoader().parseAsync(bytes.buffer, '');
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  labelRenderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+
+let last = performance.now();
+function frame(now) {
+  const realDt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(realDt * timeScale, realDt);
+  updateHud(realDt);
+  updateCamTween(realDt);
+  controls.update();
+  composer.render();
+  labelRenderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// Inspection hook: drives the simulation without animation frames (used for testing in a background tab).
+window.__stand = {
+  L, stats, flyers, missiles, W,
+  view(name) { setView(name, true); },
+  swarm(n = 12) { sendSwarm(n); },
+  size(w, h) { renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); },
+  step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) update(dt * timeScale, dt); composer.render(); labelRenderer.render(scene, camera); },
+};
+
+buildTower(1);
+setAngles();
+setView('overview', true);
+requestAnimationFrame(frame);
+loadModel('FlyBug.b64.txt', 3.5e6).then((g) => {
+  flyTemplate = g.scene;
+  for (const c of g.animations) flyClips[c.name] = c;
+  $('#loading').hidden = true;
+  sendSwarm(swarmSize);
+}).catch((e) => {
+  console.error(e);
+  $('#load-text').textContent = 'Не удалось загрузить жуков. Обновите страницу.';
+});
+</script>
