@@ -2,13 +2,11 @@
 
 # TowerStrategy
 
-**Build a fortress. Hold the line on an alien world.**
-
 An in-development 3D strategy game about growing a citadel under pressure from alien swarms.
 
 [The game](#the-game) · [Eight-wave playtest](#eight-wave-playtest) · [Prototype footage](#prototype-footage) · [Run in Unity](#run-in-unity) · [Русский](README.ru.md)
 
-<img src="media/citadel-concept.webp" alt="Concept art of a layered citadel and its supply lines on a red alien plateau" width="100%">
+<img src="media/citadel-concept.webp" alt="TowerStrategy cover showing a layered citadel and its supply lines on a red alien plateau" width="100%">
 
 <sub>Citadel concept art</sub>
 
